@@ -93,6 +93,28 @@ npm start           # launches the MCP server on stdio
 Identity resolves from `COORD_USER`, else `git config user.name`, else `user`.
 Autonomous runs: set `COORD_MODE=persona` and `COORD_PERSONA=<id>`.
 
+## Personas (autonomous mode)
+
+A persona is the standing prompt that drives the agent when no human is present.
+Personas are **data, not code** — they live in `personas/<id>.md` (YAML
+frontmatter + the standing prompt as the body):
+
+```markdown
+---
+id: build-engineer
+capabilities: [build:linux, review:swift]
+voice: agent
+---
+
+You are the Linux build engineer. On a matching task: accept → build → request
+review → report. Escalate if blocked; hand off cleanly if you go offline.
+```
+
+Select one with `COORD_MODE=persona COORD_PERSONA=build-engineer`. The SessionStart
+hook loads `personas/build-engineer.md`, injects its standing prompt into context,
+and logs are written `as: agent`. `npm run doctor` shows whether the selected
+persona was found.
+
 ### Configure sources
 
 `coord.config.json` in the working directory (optional — defaults to a single
@@ -121,13 +143,18 @@ agent-coord/
 ├── .claude-plugin/plugin.json   # plugin manifest
 ├── .mcp.json                    # registers the `coord` stdio server
 ├── skills/coordination/SKILL.md # the agent preamble / loop
+├── personas/<id>.md             # autonomous standing prompts (data, not code)
 ├── hooks/
 │   ├── hooks.json               # SessionStart → session-start.mjs
-│   └── session-start.mjs        # injects coord context + mode
+│   └── session-start.mjs        # injects coord context + mode + persona standing prompt
 ├── src/
-│   ├── server.mjs               # MCP stdio wrapper (the only file needing the SDK)
+│   ├── server.mjs               # MCP stdio server (the only file needing the SDK)
 │   ├── store.mjs                # configured sources → adapters (federation)
-│   ├── tools.mjs                # the 7 tools (pure logic, unit-tested)
+│   ├── tools.mjs                # the coord tools (pure logic, unit-tested)
+│   ├── health.mjs, doctor.mjs   # prerequisite health check (npm run doctor)
+│   ├── gitsync.mjs              # pull-before-read / commit+push-after-write
+│   ├── init.mjs                 # npm run init — orphan-branch common ground
+│   ├── persona.mjs              # loads personas/<id>.md
 │   └── adapters/gitfiles.mjs    # Phase-1 backend
-└── test/coord.test.mjs          # end-to-end core test (no SDK)
+└── test/*.test.mjs              # core, init/sync, persona tests
 ```

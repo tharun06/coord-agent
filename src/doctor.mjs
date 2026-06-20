@@ -26,7 +26,9 @@ async function loadConfig() {
 }
 
 const cfg = await loadConfig()
-const { ok, checks } = await checkHealth({ sources: cfg.sources, identity: identity() })
+const mode = process.env.COORD_MODE || cfg.mode || 'attended'
+const persona = process.env.COORD_PERSONA || cfg.persona || null
+const { ok, checks } = await checkHealth({ sources: cfg.sources, identity: identity(), mode, persona })
 
 const icon = (s) => (s === 'ok' ? '✓' : s === 'warn' ? '!' : '✗')
 console.log('agent-coord health\n')

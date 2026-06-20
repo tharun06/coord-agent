@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { createStore } from '../src/store.mjs'
 import { makeTools } from '../src/tools.mjs'
+import { loadPersona } from '../src/persona.mjs'
 
 function identity() {
   if (process.env.COORD_USER) return process.env.COORD_USER
@@ -39,12 +40,21 @@ async function main() {
     const mine = (await tools.find_tasks({ mine: true })).tasks
     const open = (await tools.find_tasks({ status: 'open' })).tasks
     const fmt = (t) => `${t.task} [${t.status}] ${t.title}`
+
+    let standing = ''
+    if (mode === 'persona' && persona) {
+      const p = await loadPersona(persona)
+      standing = p && !p.missing
+        ? `\nStanding job (persona "${p.id}"):\n${p.standingPrompt}`
+        : `\n(persona "${persona}" selected but personas/${persona}.md was not found)`
+    }
+
     ctx = [
       `Agent Coord is active. You are "${me}" (mode: ${mode}${persona ? `, persona: ${persona}` : ''}).`,
       `Coordinate via the coord.* MCP tools. Loop: find_tasks → accept → log → read(after=cursor).`,
       `Your tasks (created or assigned): ${mine.length ? mine.map(fmt).join('; ') : 'none'}.`,
       `Open & unclaimed: ${open.length ? open.map((t) => `${t.task} ${t.title}`).join('; ') : 'none'}.`,
-    ].join('\n')
+    ].join('\n') + standing
   } catch (e) {
     ctx = `Agent Coord active (context load skipped: ${e?.message || e}).`
   }

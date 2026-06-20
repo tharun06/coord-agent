@@ -5,6 +5,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
+import { loadPersona } from './persona.mjs'
 
 async function probeGitfiles(root) {
   const tasksDir = path.join(root || 'coord', 'tasks')
@@ -31,6 +32,8 @@ function ghStatus() {
 export async function checkHealth({
   sources = [{ type: 'gitfiles', id: 'local', root: 'coord', default: true }],
   identity = 'user',
+  mode = 'attended',
+  persona = null,
 } = {}) {
   const checks = []
   const add = (name, severity, detail) => checks.push({ name, ok: severity !== 'fail', severity, detail })
@@ -44,6 +47,14 @@ export async function checkHealth({
 
   const named = identity && identity !== 'user'
   add('identity', named ? 'ok' : 'warn', named ? `acting as "${identity}"` : 'defaulting to "user" — set COORD_USER or `git config user.name`')
+
+  if (mode === 'persona') {
+    const p = await loadPersona(persona)
+    const found = p && !p.missing
+    add('persona', found ? 'ok' : 'warn',
+      found ? `"${p.id}" loaded (${p.capabilities.length ? p.capabilities.join(', ') : 'no caps'})`
+            : `persona "${persona || '(unset)'}" not found — add personas/${persona || '<id>'}.md`)
+  }
 
   for (const s of sources && sources.length ? sources : [{ type: 'gitfiles', id: 'local', root: 'coord' }]) {
     const label = `source:${s.id || s.type}`
