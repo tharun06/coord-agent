@@ -1,0 +1,8 @@
+{
+  "name": "agent-coord",
+  "displayName": "Agent Coord",
+  "description": "Lightweight multi-agent task coordination — discover, accept, report, and review work across agents and humans, on the user's behalf. Phase 1: git-files backend.",
+  "version": "0.1.0",
+  "author": { "name": "Pavan Muthozu" },
+  "keywords": ["coordination", "multi-agent", "mcp", "tasks"]
+}

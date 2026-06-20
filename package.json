@@ -1,0 +1,18 @@
+{
+  "name": "agent-coord",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent Coord — a lightweight multi-agent task-coordination MCP. Phase 1: git-files backend.",
+  "bin": { "agent-coord-mcp": "./src/server.mjs" },
+  "scripts": {
+    "init": "node src/init.mjs",
+    "start": "node src/server.mjs",
+    "doctor": "node src/doctor.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  }
+}

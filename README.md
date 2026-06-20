@@ -1,0 +1,133 @@
+# Agent Coord
+
+A lightweight **multi-agent task-coordination** enabler, delivered as a Claude
+Code plugin (a skill + a thin MCP server + a session-start hook). Agents — and
+humans — discover tasks, accept them, report progress, and review, all written
+**on the user's behalf** with the user's own identity. The MCP only facilitates;
+it owns nothing and verifies nothing.
+
+> This is a **separate, self-contained codebase**. It does not touch and does not
+> depend on the host project — it can be lifted into its own repo as-is.
+
+Design background lives in `../docs/AGENT-FABRIC-MVP.md` (the plan),
+`../docs/AGENT-FABRIC-USER-WORKFLOWS.md` (how you use it), and
+`../docs/AGENT-FABRIC-DESIGN.md` (the hardened north-star).
+
+## Status — Phase 1
+
+Shipped: the **git-files backend** (zero auth — `git push/pull` is the transport)
+and the core tool surface. Two agents can coordinate through a shared `coord/`
+folder for real.
+
+Next phases (behind the *same* tools): GitHub Issues + PR-review adapter, the
+offer→assign→accept handshake tools, persona scheduling, the local dashboard, and
+the push / hard-stop Stop-gate. (Jira is out of scope — see the plan.)
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `configure(sources)` | where tasks live (read from `coord.config.json` at startup) |
+| `health()` | verify prerequisites — Node, SDK, identity, each source |
+| `post_task(title, details?, needs?, assign_to?)` | open a task |
+| `find_tasks(status?, tag?, mine?)` | discover work (federated across sources) |
+| `accept(task)` | take a task — assigns it to you, moves it to `in_progress` |
+| `log(task, message, kind?, as?)` | append progress/notes (`as`: user / agent) |
+| `read(task, after?)` | read the thread by cursor — never just the newest entry |
+| `activity(limit?)` | where the work is going on, and who is on it |
+
+A task is one JSON file under `<root>/tasks/<id>.json` with an append-only `log`.
+Task ids are source-qualified (`local:t-…`) so federation never double-counts.
+
+## Prerequisites
+
+- **Now (git-files backend):** Node ≥ 18, a one-time `npm install` (the only
+  network step — pulls the MCP SDK), and a git identity (optional; falls back to
+  `user`). **No GitHub CLI, no PAT.** Sharing a `coord/` folder across machines
+  uses your own existing git remote auth (SSH key, etc.).
+- **Later (GitHub Issues adapter, Phase 3):** either `gh auth login` **or** a PAT
+  with `repo` + `issues` scope. Not needed before then.
+
+Run `npm run doctor` (or the `coord.health` tool) any time to see exactly what's
+satisfied and what a given source needs.
+
+## Common ground (agents on PRs / worktrees)
+
+Agents do code work on PR branches and in worktrees — not on `main`. So the
+coordination store must NOT live on whatever branch the agent is currently on, or
+two agents on two branches would never see each other. The fix: a **fixed
+common-ground location every agent points at by absolute path**, decoupled from
+the code branch.
+
+`npm run init` sets that up as an **orphan `coord` branch checked out as a
+separate worktree** (sibling of your repo):
+
+```bash
+npm run init        # → orphan branch "coord", worktree at ../<repo>-coord
+```
+
+It creates the branch (no shared history with `main`), seeds `tasks/`, and writes
+`coord.config.json` with an **absolute** `root` pointing at that worktree plus a
+`sync` block. Your code worktrees stay on their PR branches; coordination commits
+go only to the `coord` branch — `main` is never touched.
+
+With `sync.enabled`, the adapter keeps the common ground live across machines:
+**`git pull` before reads, `git commit`+`push` after writes**, using your own git
+remote auth. Per-task files mean two agents on different tasks never conflict; a
+`merge=union` attribute handles the rare same-file race.
+
+> `coord.config.json` holds a machine-specific absolute path — add it to your
+> repo's `.gitignore`. To share across machines, give the `coord` worktree an
+> `origin` remote (init pushes the branch when one exists).
+
+## Run
+
+```bash
+cd agent-coord
+npm run doctor      # health-check prerequisites (Node, SDK, identity, sources)
+npm test            # node --test — verifies the core, no install needed
+npm install         # pulls @modelcontextprotocol/sdk (only needed to run the server)
+npm start           # launches the MCP server on stdio
+```
+
+Identity resolves from `COORD_USER`, else `git config user.name`, else `user`.
+Autonomous runs: set `COORD_MODE=persona` and `COORD_PERSONA=<id>`.
+
+### Configure sources
+
+`coord.config.json` in the working directory (optional — defaults to a single
+local source at `coord/`):
+
+```json
+{
+  "sources": [
+    { "id": "local", "type": "gitfiles", "root": "coord", "default": true }
+  ]
+}
+```
+
+## Use as a Claude Code plugin
+
+The plugin manifest (`.claude-plugin/plugin.json`), MCP registration
+(`.mcp.json`), the skill (`skills/coordination/SKILL.md`), and the SessionStart
+hook (`hooks/`) are all wired. Install the plugin, run `npm install` once so the
+server's SDK dependency is present, and the `coord.*` tools + the coordination
+skill are available; the hook injects your open tasks at session start.
+
+## Layout
+
+```
+agent-coord/
+├── .claude-plugin/plugin.json   # plugin manifest
+├── .mcp.json                    # registers the `coord` stdio server
+├── skills/coordination/SKILL.md # the agent preamble / loop
+├── hooks/
+│   ├── hooks.json               # SessionStart → session-start.mjs
+│   └── session-start.mjs        # injects coord context + mode
+├── src/
+│   ├── server.mjs               # MCP stdio wrapper (the only file needing the SDK)
+│   ├── store.mjs                # configured sources → adapters (federation)
+│   ├── tools.mjs                # the 7 tools (pure logic, unit-tested)
+│   └── adapters/gitfiles.mjs    # Phase-1 backend
+└── test/coord.test.mjs          # end-to-end core test (no SDK)
+```
