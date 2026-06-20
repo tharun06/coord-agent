@@ -43,7 +43,7 @@ export async function checkHealth({
 
   let sdk = false
   try { await import('@modelcontextprotocol/sdk/server/index.js'); sdk = true } catch {}
-  add('mcp-sdk', sdk ? 'ok' : 'warn', sdk ? 'installed' : 'missing — run `npm install` (needed only to run the server)')
+  add('mcp-sdk', sdk ? 'ok' : 'warn', sdk ? 'installed' : 'not yet installed — the server auto-installs it on first launch (no manual npm install)')
 
   const named = identity && identity !== 'user'
   add('identity', named ? 'ok' : 'warn', named ? `acting as "${identity}"` : 'defaulting to "user" — set COORD_USER or `git config user.name`')

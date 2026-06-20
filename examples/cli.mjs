@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // A tiny headless CLI over the coord tools — drive a machine without Claude.
-// Reads identity (COORD_USER / git), config (COORD_CONFIG / ./coord.config.json),
-// and mode/persona from env, exactly like the MCP server does.
+// Reads identity/mode/persona from the persisted profile (env → project config →
+// global profile → git), exactly like the MCP server.
 //
+//   node examples/cli.mjs whoami
+//   node examples/cli.mjs set-profile user=pavan-mac
 //   node examples/cli.mjs post  title="Add dark mode" needs=ui
 //   node examples/cli.mjs find  status=open
 //   node examples/cli.mjs accept task=local:t-…
@@ -11,20 +13,10 @@
 //   node examples/cli.mjs activity
 //   node examples/cli.mjs health
 
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
-import { execSync } from 'node:child_process'
 import { createStore } from '../src/store.mjs'
 import { makeTools } from '../src/tools.mjs'
+import { loadProfile } from '../src/config.mjs'
 
-function identity() {
-  if (process.env.COORD_USER) return process.env.COORD_USER
-  try { return execSync('git config user.name', { encoding: 'utf8' }).trim() || 'user' } catch { return 'user' }
-}
-async function loadConfig() {
-  const p = process.env.COORD_CONFIG || path.join(process.cwd(), 'coord.config.json')
-  try { return JSON.parse(await fs.readFile(p, 'utf8')) } catch { return {} }
-}
 function args(rest) {
   const o = {}
   for (const r of rest) {
@@ -41,18 +33,15 @@ function args(rest) {
 }
 
 const [cmd, ...rest] = process.argv.slice(2)
-const cfg = await loadConfig()
+const p0 = loadProfile()
+const store = createStore({ sources: p0.sources, identity: p0.identity, mode: p0.mode, persona: p0.persona })
+const tools = makeTools(store, { profile: () => { const p = loadProfile(); return { identity: p.identity, mode: p.mode, persona: p.persona } } })
 const a = args(rest)
-const store = createStore({
-  sources: cfg.sources,
-  identity: identity(),
-  mode: process.env.COORD_MODE || cfg.mode || 'attended',
-  persona: process.env.COORD_PERSONA || cfg.persona || null,
-})
-const tools = makeTools(store)
 
 let out
 switch (cmd) {
+  case 'whoami': out = await tools.whoami(); break
+  case 'set-profile': out = await tools.set_profile(a); break
   case 'post': out = await tools.post_task(a); break
   case 'find': out = await tools.find_tasks(a); break
   case 'accept': out = await tools.accept(a); break
@@ -61,7 +50,7 @@ switch (cmd) {
   case 'activity': out = await tools.activity(a); break
   case 'health': out = await tools.health(); break
   default:
-    console.error('usage: cli.mjs <post|find|accept|log|read|activity|health> key=value …')
+    console.error('usage: cli.mjs <whoami|set-profile|post|find|accept|log|read|activity|health> key=value …')
     process.exit(1)
 }
 console.log(JSON.stringify(out, null, 2))

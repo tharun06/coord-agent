@@ -27,8 +27,10 @@ the push / hard-stop Stop-gate. (Jira is out of scope — see the plan.)
 
 | Tool | Purpose |
 |---|---|
+| `whoami()` | awareness — your identity, mode, persona, sources |
+| `set_profile(user?, mode?, persona?)` | persist identity once (no env vars) |
 | `configure(sources)` | where tasks live (read from `coord.config.json` at startup) |
-| `health()` | verify prerequisites — Node, SDK, identity, each source |
+| `health()` | verify prerequisites — Node, identity, persona, each source |
 | `post_task(title, details?, needs?, assign_to?)` | open a task |
 | `find_tasks(status?, tag?, mine?)` | discover work (federated across sources) |
 | `accept(task)` | take a task — assigns it to you, moves it to `in_progress` |
@@ -41,15 +43,33 @@ Task ids are source-qualified (`local:t-…`) so federation never double-counts.
 
 ## Prerequisites
 
-- **Now (git-files backend):** Node ≥ 18, a one-time `npm install` (the only
-  network step — pulls the MCP SDK), and a git identity (optional; falls back to
-  `user`). **No GitHub CLI, no PAT.** Sharing a `coord/` folder across machines
-  uses your own existing git remote auth (SSH key, etc.).
+- **Now (git-files backend):** just **Node ≥ 18**. The MCP server **auto-installs
+  its one dependency on first launch** — you never run `npm install`. Identity
+  defaults to your git name (override it once — see Setup below). **No GitHub CLI,
+  no PAT.** Sharing across machines uses your own git remote auth (SSH key, etc.).
 - **Later (GitHub Issues adapter, Phase 3):** either `gh auth login` **or** a PAT
   with `repo` + `issues` scope. Not needed before then.
 
 Run `npm run doctor` (or the `coord.health` tool) any time to see exactly what's
 satisfied and what a given source needs.
+
+## Setup & identity
+
+Easiest: run the **coord-setup** skill in Claude — it checks your current state
+(`whoami` + `health`), asks how you want to be identified, persists it, and
+optionally creates/joins the shared `coord` branch.
+
+Manually, set your identity once (then no env vars are needed):
+
+```bash
+npm run cli -- set-profile user=pavan-mac    # saved to ~/.config/agent-coord/config.json
+npm run cli -- whoami                         # confirm
+```
+
+Identity resolves, most specific first: env `COORD_USER` → project
+`coord.config.json` → global profile → `git config user.name` → `user`. The MCP
+exposes the same as `coord.set_profile` and `coord.whoami` (changes apply live —
+no restart).
 
 ## Common ground (agents on PRs / worktrees)
 
@@ -132,14 +152,15 @@ over `origin/coord` using each machine's own git auth.
 
 ```bash
 cd agent-coord
-npm run doctor      # health-check prerequisites (Node, SDK, identity, sources)
-npm test            # node --test — verifies the core, no install needed
-npm install         # pulls @modelcontextprotocol/sdk (only needed to run the server)
-npm start           # launches the MCP server on stdio
+npm run demo        # zero-setup walkthrough (you as both manager + engineer)
+npm run doctor      # health-check (Node, identity, sources)
+npm test            # node --test — core tests, no install
+npm start           # launches the MCP server (auto-installs the SDK on first run)
 ```
 
-Identity resolves from `COORD_USER`, else `git config user.name`, else `user`.
-Autonomous runs: set `COORD_MODE=persona` and `COORD_PERSONA=<id>`.
+Identity comes from your saved profile (see Setup above) — no env vars needed.
+Autonomous runs: set `mode: persona` + a `persona` id (via `set_profile`, or
+`COORD_MODE`/`COORD_PERSONA`).
 
 ## Personas (autonomous mode)
 
@@ -190,13 +211,17 @@ skill are available; the hook injects your open tasks at session start.
 agent-coord/
 ├── .claude-plugin/plugin.json   # plugin manifest
 ├── .mcp.json                    # registers the `coord` stdio server
-├── skills/coordination/SKILL.md # the agent preamble / loop
+├── skills/
+│   ├── coordination/SKILL.md    # the agent loop / etiquette
+│   └── coord-setup/SKILL.md     # interactive setup (whoami → set_profile → init)
 ├── personas/<id>.md             # autonomous standing prompts (data, not code)
 ├── hooks/
 │   ├── hooks.json               # SessionStart → session-start.mjs
 │   └── session-start.mjs        # injects coord context + mode + persona standing prompt
+├── examples/{demo,cli}.mjs      # npm run demo / npm run cli — drive a machine, no Claude
 ├── src/
-│   ├── server.mjs               # MCP stdio server (the only file needing the SDK)
+│   ├── server.mjs               # MCP stdio server (auto-installs the SDK on first run)
+│   ├── config.mjs               # persisted profile (identity/mode/persona resolution)
 │   ├── store.mjs                # configured sources → adapters (federation)
 │   ├── tools.mjs                # the coord tools (pure logic, unit-tested)
 │   ├── health.mjs, doctor.mjs   # prerequisite health check (npm run doctor)
@@ -204,5 +229,5 @@ agent-coord/
 │   ├── init.mjs                 # npm run init — orphan-branch common ground
 │   ├── persona.mjs              # loads personas/<id>.md
 │   └── adapters/gitfiles.mjs    # Phase-1 backend
-└── test/*.test.mjs              # core, init/sync, persona tests
+└── test/*.test.mjs              # core, init/sync, persona, profile tests
 ```

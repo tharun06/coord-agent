@@ -1,24 +1,21 @@
-// The coord tool surface — Phase 1 core set. Pure logic over a store, so it is
-// unit-tested directly (test/coord.test.mjs) without the MCP SDK. The server
-// (src/server.mjs) is a thin wrapper around these functions.
-//
-// Identity: every write is attributed to the user (`as: user`) by default, or to
-// the agent/persona (`as: agent`) when running autonomously. coord owns nothing
-// and verifies nothing — it writes on the user's behalf with the user's own auth.
+// The coord tool surface. Pure logic over a store, unit-tested without the MCP
+// transport. Identity/mode/persona come from a `profile` provider so they can be
+// resolved live (the server reads the persisted profile each call → set_profile
+// takes effect immediately). Default provider uses the store's fixed values.
 
 import { checkHealth } from './health.mjs'
+import { saveGlobalProfile } from './config.mjs'
 
 const now = () => new Date().toISOString()
 const newId = () => `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
-export function makeTools(store) {
-  const me = store.identity
+export function makeTools(store, { profile } = {}) {
+  const getProfile = profile || (() => ({ identity: store.identity, mode: store.mode, persona: store.persona }))
 
   function author(as) {
-    const kind = as || (store.mode === 'persona' ? 'agent' : 'user')
-    return kind === 'agent'
-      ? { as: 'agent', agent: store.persona || me }
-      : { as: 'user', user: me }
+    const { mode, persona, identity } = getProfile()
+    const kind = as || (mode === 'persona' ? 'agent' : 'user')
+    return kind === 'agent' ? { as: 'agent', agent: persona || identity } : { as: 'user', user: identity }
   }
   const gid = (adapter, t) => `${adapter.sourceId}:${t.id}`
   function resolve(ref) {
@@ -30,41 +27,58 @@ export function makeTools(store) {
   }
 
   return {
-    // Phase 1: configuration is read at server startup from coord.config.json;
-    // this echoes intent. Persisting it is a host concern (the server reloads).
+    // Awareness: who am I, what mode, which sources.
+    async whoami() {
+      const p = getProfile()
+      return {
+        identity: p.identity,
+        mode: p.mode,
+        persona: p.persona || null,
+        sources: store.adapters.map((a) => ({ id: a.sourceId, type: a.type })),
+      }
+    },
+
+    // Persist identity/mode/persona once (global profile) — no more env vars.
+    async set_profile({ user, mode, persona } = {}) {
+      const patch = {}
+      if (user !== undefined) patch.user = user
+      if (mode !== undefined) patch.mode = mode
+      if (persona !== undefined) patch.persona = persona
+      const r = await saveGlobalProfile(patch)
+      return {
+        ok: true,
+        saved: r.path,
+        profile: { user: r.profile.user ?? null, mode: r.profile.mode ?? 'attended', persona: r.profile.persona ?? null },
+      }
+    },
+
     async configure({ sources } = {}) {
       return { ok: true, sources, note: 'server reads sources from coord.config.json at startup' }
     },
 
-    // Verify prerequisites: Node, SDK, identity, and each source (gitfiles
-    // writable; a future github source needs gh auth or a PAT).
     async health() {
-      return checkHealth({ sources: store.sources, identity: me })
+      const p = getProfile()
+      return checkHealth({ sources: store.sources, identity: p.identity, mode: p.mode, persona: p.persona })
     },
 
     async post_task({ title, details = '', needs = [], assign_to = null } = {}) {
       if (!title) return { error: 'title_required' }
+      const me = getProfile().identity
       const id = newId()
       const t = {
-        id,
-        title,
-        details,
-        needs,
+        id, title, details, needs,
         status: assign_to ? 'claimed' : 'open',
-        assignee: assign_to,
-        created_by: me,
-        created_at: now(),
+        assignee: assign_to, created_by: me, created_at: now(),
         source: store.def.sourceId,
         log: [{ seq: 0, ts: now(), author: author(), kind: 'note', message: `created task: ${title}` }],
       }
       await store.def.create(t)
-      if (assign_to) {
-        await store.def.append(id, { ts: now(), author: author(), kind: 'assign', message: `assigned to ${assign_to}` })
-      }
+      if (assign_to) await store.def.append(id, { ts: now(), author: author(), kind: 'assign', message: `assigned to ${assign_to}` })
       return { task: gid(store.def, t), status: t.status }
     },
 
     async find_tasks({ status = null, tag = null, mine = false } = {}) {
+      const me = getProfile().identity
       const tasks = []
       for (const a of store.adapters) {
         for (const t of await a.list()) {
@@ -77,8 +91,8 @@ export function makeTools(store) {
       return { tasks }
     },
 
-    // The handshake commitment point: accepting assigns the task to you.
     async accept({ task } = {}) {
+      const me = getProfile().identity
       const { adapter, nativeId } = resolve(task)
       const t = await adapter.read(nativeId)
       if (!t) return { error: 'not_found' }
@@ -94,37 +108,23 @@ export function makeTools(store) {
       return e ? { ok: true, seq: e.seq } : { error: 'not_found' }
     },
 
-    // Read the WHOLE thread by cursor — never just the newest entry (the
-    // prototype's one real bug). Pass after=<cursor> to get only newer entries.
     async read({ task, after = -1 } = {}) {
       const { adapter, nativeId } = resolve(task)
       const t = await adapter.read(nativeId)
       if (!t) return { error: 'not_found' }
       return {
-        task,
-        title: t.title,
-        status: t.status,
-        assignee: t.assignee,
+        task, title: t.title, status: t.status, assignee: t.assignee,
         entries: t.log.filter((e) => e.seq > after),
         cursor: t.log.length - 1,
       }
     },
 
-    // Where is the work going on? Recently-touched tasks across all sources.
     async activity({ limit = 20 } = {}) {
       const rows = []
       for (const a of store.adapters) {
         for (const t of await a.list()) {
           const last = t.log[t.log.length - 1]
-          rows.push({
-            task: gid(a, t),
-            title: t.title,
-            status: t.status,
-            assignee: t.assignee,
-            last_ts: last?.ts,
-            last: last?.message,
-            by: last?.author,
-          })
+          rows.push({ task: gid(a, t), title: t.title, status: t.status, assignee: t.assignee, last_ts: last?.ts, last: last?.message, by: last?.author })
         }
       }
       rows.sort((x, y) => String(y.last_ts || '').localeCompare(String(x.last_ts || '')))
@@ -133,4 +133,4 @@ export function makeTools(store) {
   }
 }
 
-export const TOOL_NAMES = ['configure', 'health', 'post_task', 'find_tasks', 'accept', 'log', 'read', 'activity']
+export const TOOL_NAMES = ['whoami', 'set_profile', 'configure', 'health', 'post_task', 'find_tasks', 'accept', 'log', 'read', 'activity']
