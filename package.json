@@ -7,6 +7,8 @@
   "bin": { "agent-coord-mcp": "./src/server.mjs" },
   "scripts": {
     "init": "node src/init.mjs",
+    "demo": "node examples/demo.mjs",
+    "cli": "node examples/cli.mjs",
     "start": "node src/server.mjs",
     "doctor": "node src/doctor.mjs",
     "test": "node --test"

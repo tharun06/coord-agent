@@ -80,6 +80,54 @@ remote auth. Per-task files mean two agents on different tasks never conflict; a
 > repo's `.gitignore`. To share across machines, give the `coord` worktree an
 > `origin` remote (init pushes the branch when one exists).
 
+## Two machines (cross-machine test)
+
+Both machines clone the **same** repo (same `origin`); the shared `coord` branch
+on that remote is the common ground. Each agent keeps its own identity.
+
+**The `coord` branch is created once** — on the first machine to run `init` (it
+makes the orphan branch and pushes it). Every other machine's `init` detects
+`origin/coord` and **joins** it (a local worktree tracking `origin/coord`) — it
+never creates a second branch. So run machine 1's `init` first, then machine 2's.
+
+```bash
+# ── Machine 1 (e.g. your Mac) ──────────────────────────────
+git clone <repo> && cd <repo>/agent-coord && npm install
+COORD_USER="you-mac" node src/init.mjs            # CREATES + pushes the coord branch
+
+# ── Machine 2 (e.g. Ubuntu) ────────────────────────────────
+git clone <repo> && cd <repo>/agent-coord && npm install
+COORD_USER="you-ubuntu" node src/init.mjs         # JOINS the existing coord branch
+```
+
+Then drive each machine — through Claude (register the MCP) or the CLI:
+
+```bash
+# Machine 1 (manager hat)
+COORD_USER=you-mac COORD_CONFIG=<repo>/coord.config.json \
+  node examples/cli.mjs post title="Add dark mode" needs=ui
+# Machine 2 (engineer hat) — pulls the shared branch, sees it, picks it up
+COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs find status=open
+COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs accept task=<id>
+COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs log task=<id> message="built it" kind=milestone
+# Machine 1 — pulls, sees machine 2's work
+COORD_USER=you-mac COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs read task=<id>
+```
+
+Auto-sync (pull-before-read, commit+push-after-write) moves it between machines
+over `origin/coord` using each machine's own git auth.
+
+**Identity vs persona — how each machine is identified:**
+- **Identity** = who you are in the log: `COORD_USER` (else `git config user.name`).
+  Give each machine a distinct value (`you-mac`, `you-ubuntu`) so you can tell them
+  apart. This is all you need for an interactive two-machine test.
+- **Persona** = a *role's standing job*, only for autonomous (no-human) runs. The
+  persona files (`personas/*.md`) are committed to the repo, so **both machines
+  already have the same ones** after cloning — no separate install. A machine picks
+  one with `COORD_MODE=persona COORD_PERSONA=manager` (or `engineer`); the
+  SessionStart hook loads `personas/<id>.md` and the agent drives that role itself.
+  For interactive testing you don't set a persona at all.
+
 ## Run
 
 ```bash

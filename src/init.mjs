@@ -52,15 +52,22 @@ console.log(`coord init → orphan branch "${branch}", worktree at ${wtPath}`)
 if (await exists(wtPath)) {
   console.log('• worktree path already exists — reusing')
 } else {
-  const localHas = tryGit(['-C', repoRoot, 'rev-parse', '--verify', '--quiet', branch]).ok
-  const remoteHas = remote && tryGit(['-C', repoRoot, 'ls-remote', '--exit-code', '--heads', remote, branch]).ok
-  if (localHas || remoteHas) {
-    if (remoteHas && !localHas) tryGit(['-C', repoRoot, 'fetch', remote, branch])
-    const r = tryGit(['-C', repoRoot, 'worktree', 'add', wtPath, branch])
-    if (!r.ok) { console.error('worktree add failed:', r.error); process.exit(1) }
-    console.log(`• attached existing "${branch}" branch as a worktree`)
+  const localHas = tryGit(['-C', repoRoot, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).ok
+  let remoteHas = false
+  if (remote) {
+    tryGit(['-C', repoRoot, 'fetch', remote, '--quiet']) // update remote-tracking refs
+    remoteHas = tryGit(['-C', repoRoot, 'rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`]).ok
+  }
+  let r = { ok: true }
+  if (localHas) {
+    r = tryGit(['-C', repoRoot, 'worktree', 'add', wtPath, branch])
+    console.log(`• attached existing local "${branch}" branch as a worktree`)
+  } else if (remoteHas) {
+    // MACHINE 2+ joins the common ground that already exists on the remote.
+    r = tryGit(['-C', repoRoot, 'worktree', 'add', '--track', '-b', branch, wtPath, `${remote}/${branch}`])
+    console.log(`• joined existing common ground "${remote}/${branch}" as a worktree`)
   } else {
-    // Create a fresh orphan branch via a detached worktree, then empty it.
+    // MACHINE 1 creates a fresh orphan branch via a detached worktree, then empties it.
     const d = tryGit(['-C', repoRoot, 'worktree', 'add', '--detach', wtPath])
     if (!d.ok) { console.error('worktree add --detach failed:', d.error); process.exit(1) }
     tryGit(['-C', wtPath, 'checkout', '--orphan', branch])
@@ -68,6 +75,7 @@ if (await exists(wtPath)) {
     tryGit(['-C', wtPath, 'clean', '-fd'])
     console.log(`• created orphan "${branch}" branch (no shared history with main)`)
   }
+  if (!r.ok) { console.error('worktree add failed:', r.error); process.exit(1) }
 }
 
 // Seed the store.
