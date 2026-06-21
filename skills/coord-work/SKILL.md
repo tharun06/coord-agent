@@ -1,5 +1,5 @@
 ---
-name: coordination
+name: coord-work
 description: Coordinate multi-agent work through the coord MCP — discover tasks, accept them, report progress, and review, on behalf of the user (or as a persona when the user is away). Use whenever the user mentions tasks, hand-offs, "what's in flight", assigning work, or working with other agents/people.
 ---
 

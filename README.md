@@ -229,7 +229,7 @@ For agents that run continuously (an "orchestrator"), not just interactively:
   are skipped by the loop (no spinning) and surface to the human via
   `pending_inputs` and the SessionStart `⛔ NEEDS YOU` block. The human answers with
   `resolve_input`, and the agent resumes from exactly where it parked. See the
-  `human-gate` and `coord-tick` skills.
+  `coord-gate` and `coord-tick` skills.
 
 Attended and loop coexist on one identity/store: claims + leases prevent
 double-work, so you can work some tasks by hand while others run on the loop.
@@ -242,10 +242,11 @@ double-work, so you can work some tasks by hand while others run on the loop.
 ## Use as a Claude Code plugin
 
 The plugin manifest (`.claude-plugin/plugin.json`), MCP registration
-(`.mcp.json`), the skill (`skills/coordination/SKILL.md`), and the SessionStart
-hook (`hooks/`) are all wired. Install the plugin, run `npm install` once so the
-server's SDK dependency is present, and the `coord.*` tools + the coordination
-skill are available; the hook injects your open tasks at session start.
+(`.mcp.json`), the `coord-*` skills (`skills/coord-work`, `coord-setup`,
+`coord-gate`, `coord-tick`, `coord-persona`), and the SessionStart hook (`hooks/`)
+are all wired. Install the plugin and the `coord.*` tools + skills are available;
+the hook injects your open tasks at session start (the server auto-installs its
+dependency on first launch).
 
 ## Layout
 
@@ -253,9 +254,12 @@ skill are available; the hook injects your open tasks at session start.
 agent-coord/
 ├── .claude-plugin/plugin.json   # plugin manifest
 ├── .mcp.json                    # registers the `coord` stdio server
-├── skills/
-│   ├── coordination/SKILL.md    # the agent loop / etiquette
-│   └── coord-setup/SKILL.md     # interactive setup (whoami → set_profile → init)
+├── skills/                      # all coord-* skills
+│   ├── coord-work/SKILL.md      # the agent loop / etiquette
+│   ├── coord-setup/SKILL.md     # interactive setup (whoami → set_profile → init)
+│   ├── coord-persona/SKILL.md   # create/edit a persona (your preferences)
+│   ├── coord-gate/SKILL.md      # human gate — wait, don't guess
+│   └── coord-tick/SKILL.md      # the long-running loop body
 ├── personas/<id>.md             # autonomous standing prompts (data, not code)
 ├── hooks/
 │   ├── hooks.json               # SessionStart → session-start.mjs

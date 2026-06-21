@@ -35,7 +35,7 @@ idempotent: it's safe to run again; you act off coord state, not memory.
    tick, `coord.lease_renew({ task, token })` so its claim doesn't expire. If a
    lease has gone stale (worker died), it becomes re-dispatchable — re-dispatch.
 6. **Gate, don't guess.** Before any irreversible / policy-gated action (see the
-   `human-gate` skill), `coord.await_input(...)` and move on. Never push, deploy,
+   `coord-gate` skill), `coord.await_input(...)` and move on. Never push, deploy,
    delete, or spend without a recorded human answer.
 7. **Advance & ack.** Sub-agents write results via `coord.lease_release(outcome)` or
    `coord.log` milestones; read them next tick with `coord.read(task, after=cursor)`

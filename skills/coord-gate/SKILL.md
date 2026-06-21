@@ -1,5 +1,5 @@
 ---
-name: human-gate
+name: coord-gate
 description: When a coord task needs a human to steer — something critical, ambiguous, irreversible, or policy-gated — pause and ask clearly instead of guessing. Use whenever you are about to take an irreversible or high-stakes action, you are unsure, you hit a blocker, or a task is marked needs_human.
 ---
 
