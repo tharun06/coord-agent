@@ -53,6 +53,12 @@ const TOOLS = [
   { name: 'lease_acquire', description: 'Claim a task for ONE sub-agent worker (ttl + fencing token). Returns {busy} if a fresh lease exists — prevents double-spawn across ticks/machines.', inputSchema: { type: 'object', required: ['task'], properties: { task: { type: 'string' }, ttl_sec: { type: 'number' }, worker: { type: 'string' } } } },
   { name: 'lease_renew', description: 'Heartbeat a live lease (bump expiry) while a long sub-agent runs. Token-gated; no log entry.', inputSchema: { type: 'object', required: ['task', 'token'], properties: { task: { type: 'string' }, token: { type: 'string' }, ttl_sec: { type: 'number' } } } },
   { name: 'lease_release', description: 'Finish a worker: clear the lease, append the outcome (done|review|blocked), set status. Token-gated + idempotent.', inputSchema: { type: 'object', required: ['task'], properties: { task: { type: 'string' }, token: { type: 'string' }, outcome: { type: 'string', enum: ['done', 'review', 'blocked'] }, message: { type: 'string' } } } },
+
+  { name: 'loop_claim', description: 'Take the singleton tick lease for a self-pacing loop (scope:tick) — returns {busy}/{waiting}/{disabled} if another tick runs, a human is attended, the next-due time is in the future, or the loop is off. scope:attended suppresses ticks while a human works.', inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['tick', 'attended'] }, ttl_s: { type: 'number' } } } },
+  { name: 'loop_ack', description: 'Persist a per-task cursor AFTER the action is logged (monotonic) so the next tick never re-handles it.', inputSchema: { type: 'object', required: ['task', 'cursor'], properties: { task: { type: 'string' }, cursor: { type: 'number' } } } },
+  { name: 'loop_release', description: 'End the tick: drop the lease and compute the next-due time. idle:true decays the cadence toward max_interval (exponential backoff).', inputSchema: { type: 'object', properties: { scope: { type: 'string' }, idle: { type: 'boolean' } } } },
+  { name: 'loop_status', description: 'Read-only loop state — enabled, mode, interval, next_due, idle streak, leases, cursors, recent ticks, stop.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'inflight', description: 'In-flight sub-agent registry, derived from coord (crash-safe). fresh:false = stale lease (reapable / re-dispatchable).', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } } },
 ]
 
 const p0 = loadProfile()

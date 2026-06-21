@@ -11,8 +11,15 @@ idempotent: it's safe to run again; you act off coord state, not memory.
 
 ## The tick
 
-1. **Sync & survey.** `coord.find_tasks({ mine: true })` and
-   `coord.find_tasks({ status: "open" })`. (Reads pull the shared branch first.)
+0. **Take the tick lease.** `coord.loop_claim({ scope: "tick" })`. If it returns
+   `{busy}` (another tick is running, or a human is attended), `{waiting}` (the
+   next-due time hasn't arrived — backoff), or `{disabled}`/`{stopped}` — **exit
+   now, do nothing**. This single check stops overlapping/queued cron fires and
+   self-paces the cadence.
+1. **Sync & survey.** `coord.find_tasks({ mine: true })`,
+   `coord.find_tasks({ status: "open" })`, and `coord.inflight({ mine: true })`
+   (workers still running; any `fresh:false` is a dead worker to re-dispatch).
+   Reads pull the shared branch first.
 2. **Handle parked questions.** `coord.pending_inputs({ mine: true })` — if any are
    answered (no longer pending) the task is back to `in_progress`; if still pending,
    **skip it** (it's waiting on a human — do not spin).
@@ -30,11 +37,17 @@ idempotent: it's safe to run again; you act off coord state, not memory.
 6. **Gate, don't guess.** Before any irreversible / policy-gated action (see the
    `human-gate` skill), `coord.await_input(...)` and move on. Never push, deploy,
    delete, or spend without a recorded human answer.
-7. **Advance.** Sub-agents write their results via `coord.lease_release(outcome)` or
-   `coord.log` milestones; the next tick reads them with `coord.read(task, after=cursor)`
-   and routes them (e.g. a `review` outcome → request/await review or human gate).
+7. **Advance & ack.** Sub-agents write results via `coord.lease_release(outcome)` or
+   `coord.log` milestones; read them next tick with `coord.read(task, after=cursor)`
+   and route them (e.g. a `review` outcome → request/await review or human gate).
+   After acting on a task, `coord.loop_ack({ task, cursor })` so you never re-handle it.
+8. **End the tick.** `coord.loop_release({ scope: "tick", idle: <did-nothing?> })`.
+   An idle tick decays the cadence (exponential backoff) so a quiet board costs
+   almost nothing; a busy tick resets it.
 
 Respect `dispatch.max_inflight` — don't exceed that many live leases at once.
+Inspect the loop anytime with `coord.loop_status()`; the kill switch is
+`loop.enabled = false` (or `loop_status().stop`).
 
 ## The sub-agent contract (inject into the worker's prompt)
 

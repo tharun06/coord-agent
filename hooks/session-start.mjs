@@ -29,9 +29,14 @@ async function main() {
         `\n    answer: coord.resolve_input(task:"${p.task}", answer:"…")`
       ).join('\n')
     }
-    const loopLine = p.loop?.enabled
-      ? `\nLoop: ${p.loop.runner || 'cron'}, every ${p.loop.interval_s || 600}s (run the coord-tick skill each tick).`
-      : ''
+    let loopLine = ''
+    if (p.loop?.enabled) {
+      try { await tools.loop_claim({ scope: 'attended', ttl_s: 3600 }) } catch {} // suppress ticks while you're here
+      const st = await tools.loop_status()
+      loopLine = `\nLoop: ${st.runner}, every ${st.interval_s}s (run the coord-tick skill each tick); idle_streak ${st.idle_streak}. Ticks are suppressed while you're attended.`
+      const fl = (await tools.inflight({ mine: true })).workers
+      if (fl.length) loopLine += `\nIn flight (yours): ${fl.map((w) => `${w.task}${w.fresh ? '' : ' (stale→reap)'}`).join(', ')}.`
+    }
 
     let standing = ''
     if (p.mode === 'persona' && p.persona) {

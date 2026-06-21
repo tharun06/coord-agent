@@ -4,7 +4,7 @@
 // takes effect immediately). Default provider uses the store's fixed values.
 
 import { checkHealth } from './health.mjs'
-import { saveGlobalProfile } from './config.mjs'
+import { saveGlobalProfile, loadProfile } from './config.mjs'
 
 const now = () => new Date().toISOString()
 const newId = () => `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -36,6 +36,21 @@ export function makeTools(store, { profile } = {}) {
     const answered = t.log.some((e) => e.kind === 'answer' && e.answer?.ask === last.id)
     return answered ? null : last
   }
+
+  // Per-identity loop runtime (lease/cursors/idle), stored via the default
+  // source's generic doc store so it rides the same git-sync.
+  const RUNTIME = (id) => `runtime/${String(id).replace(/[^a-zA-Z0-9_.-]/g, '_')}.json`
+  const blankRuntime = (id) => ({ identity: id, leases: {}, cursors: {}, idle_streak: 0, next_due: null, ticks: [], stop: false })
+  async function loadRuntime() {
+    const id = getProfile().identity
+    if (!store.def.readDoc) return blankRuntime(id)
+    return (await store.def.readDoc(RUNTIME(id))) || blankRuntime(id)
+  }
+  async function saveRuntime(rt) {
+    if (store.def.writeDoc) await store.def.writeDoc(RUNTIME(rt.identity), rt, `coord: loop ${rt.identity}`)
+    return rt
+  }
+  const isFresh = (l) => l && l.expires_at && Date.parse(l.expires_at) > Date.now()
 
   return {
     // Awareness: who am I, what mode, which sources.
@@ -238,6 +253,79 @@ export function makeTools(store, { profile } = {}) {
       await adapter.update(nativeId, { lease: null, status })
       return { ok: true, outcome, status }
     },
+
+    // ── Self-pacing loop state (per identity; rides git-sync) ────────────────
+    // Singleton tick lease + attended-suppression + idle-backoff due check.
+    async loop_claim({ scope = 'tick', ttl_s = 240 } = {}) {
+      const rt = await loadRuntime()
+      const cfg = loadProfile().loop || {}
+      if (rt.stop) return { ok: false, stopped: true }
+      if (scope === 'tick') {
+        if (!cfg.enabled) return { ok: false, disabled: true }
+        if (isFresh(rt.leases?.attended)) return { ok: false, busy: true, holder: 'attended' }
+        if (isFresh(rt.leases?.tick)) return { ok: false, busy: true, holder: 'tick', exp: rt.leases.tick.expires_at }
+        if (rt.next_due && Date.parse(rt.next_due) > Date.now()) return { ok: false, waiting: true, next_due: rt.next_due }
+      }
+      const lease = { token: `lk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, holder: rt.identity, expires_at: ttlAt(ttl_s) }
+      rt.leases = { ...rt.leases, [scope]: lease }
+      await saveRuntime(rt)
+      return { ok: true, scope, token: lease.token, lease }
+    },
+
+    // Persist a per-task cursor AFTER the action is durably logged (monotonic).
+    async loop_ack({ task, cursor } = {}) {
+      const rt = await loadRuntime()
+      const cur = rt.cursors?.[task]
+      if (cur === undefined || cursor > cur) { rt.cursors = { ...rt.cursors, [task]: cursor }; await saveRuntime(rt) }
+      return { ok: true, cursor: rt.cursors[task] }
+    },
+
+    // End the tick; idle ticks decay the cadence toward max_interval (backoff).
+    async loop_release({ scope = 'tick', idle = false } = {}) {
+      const rt = await loadRuntime()
+      if (rt.leases) delete rt.leases[scope]
+      const cfg = loadProfile().loop || {}
+      const base = cfg.interval_s || 600
+      const min = cfg.min_interval_s || 120
+      const max = cfg.max_interval_s || 3600
+      rt.idle_streak = idle ? (rt.idle_streak || 0) + 1 : 0
+      let backoff_s = base
+      if ((cfg.backoff || 'exp') === 'exp' && rt.idle_streak > 0) backoff_s = base * Math.pow(2, rt.idle_streak)
+      backoff_s = Math.max(min, Math.min(max, Math.round(backoff_s)))
+      rt.next_due = new Date(Date.now() + backoff_s * 1000).toISOString()
+      rt.ticks = [...(rt.ticks || []).slice(-9), { ts: now(), idle }]
+      await saveRuntime(rt)
+      return { ok: true, next_due: rt.next_due, backoff_s, idle_streak: rt.idle_streak }
+    },
+
+    async loop_status() {
+      const rt = await loadRuntime()
+      const cfg = loadProfile().loop || {}
+      return {
+        enabled: !!cfg.enabled, mode: getProfile().mode, runner: cfg.runner || 'cron',
+        interval_s: cfg.interval_s || 600, next_due: rt.next_due, idle_streak: rt.idle_streak || 0,
+        leases: rt.leases || {}, cursors: rt.cursors || {}, last_ticks: rt.ticks || [], stop: !!rt.stop,
+      }
+    },
+
+    // Derived in-flight registry — crash-safe (rebuilt from coord); fresh:false = reapable.
+    async inflight({ mine = true } = {}) {
+      const me = getProfile().identity
+      const workers = []
+      for (const a of store.adapters) {
+        for (const t of await a.list()) {
+          if (!t.lease) continue
+          if (mine && t.assignee !== me && t.lease.holder !== me) continue
+          const started = Date.parse(t.lease.started_at || t.lease.expires_at)
+          workers.push({
+            task: gid(a, t), worker: t.lease.worker || null, holder: t.lease.holder,
+            expires_at: t.lease.expires_at, fresh: isFresh(t.lease),
+            age_sec: Math.round((Date.now() - started) / 1000),
+          })
+        }
+      }
+      return { workers }
+    },
   }
 }
 
@@ -246,4 +334,5 @@ export const TOOL_NAMES = [
   'post_task', 'find_tasks', 'accept', 'log', 'read', 'activity',
   'await_input', 'pending_inputs', 'resolve_input',
   'lease_acquire', 'lease_renew', 'lease_release',
+  'loop_claim', 'loop_ack', 'loop_release', 'loop_status', 'inflight',
 ]

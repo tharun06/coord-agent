@@ -80,5 +80,25 @@ export function gitFilesAdapter({ id = 'local', root = 'coord', sync = null } = 
       }
       return out
     },
+
+    // Generic JSON doc under the store root (e.g. runtime/<id>.json, INBOX) — for
+    // loop state. Rides the same git-sync; lives outside tasks/ so list() ignores it.
+    async readDoc(rel) {
+      pull()
+      try {
+        return JSON.parse(await fs.readFile(path.join(root, rel), 'utf8'))
+      } catch (e) {
+        if (e.code === 'ENOENT') return null
+        throw e
+      }
+    },
+    async writeDoc(rel, obj, msg) {
+      pull()
+      const p = path.join(root, rel)
+      await fs.mkdir(path.dirname(p), { recursive: true })
+      await fs.writeFile(p, JSON.stringify(obj, null, 2) + '\n')
+      push(msg || `coord: doc ${rel}`)
+      return obj
+    },
   }
 }

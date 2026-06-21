@@ -41,6 +41,8 @@ the push / hard-stop Stop-gate. (Jira is out of scope — see the plan.)
 | `pending_inputs(mine?)` | the human inbox — parked questions awaiting an answer |
 | `resolve_input(task, answer)` | human answers → resume the task |
 | `lease_acquire / renew / release(task, …)` | one sub-agent per task (ttl + fencing token) |
+| `loop_claim / loop_ack / loop_release / loop_status` | self-pacing tick lease, cursors, idle backoff |
+| `inflight(mine?)` | in-flight sub-agent registry (stale = reapable) |
 
 A task is one JSON file under `<root>/tasks/<id>.json` with an append-only `log`.
 Task ids are source-qualified (`local:t-…`) so federation never double-counts.
@@ -205,12 +207,17 @@ local source at `coord/`):
 
 For agents that run continuously (an "orchestrator"), not just interactively:
 
-- **The loop.** The `coord-tick` skill is one poll of the board: sync → pick up
-  matching open work → dispatch a sub-agent per task → keep leases fresh → escalate
-  to a human instead of guessing. Set it up with `node src/init.mjs --orchestrator`
-  (writes a `loop` config + the `orchestrator` persona) and schedule it — a headless
-  cron (`claude -p "/coord-tick"`) or, in a session, `/loop 10m /coord-tick`. The
-  setup output prints the exact line.
+- **The loop.** The `coord-tick` skill is one poll of the board: take the tick
+  lease (`loop_claim` — exits if another tick runs, a human is attended, or it's not
+  due yet) → sync → pick up matching open work → dispatch a sub-agent per task → keep
+  leases fresh → escalate to a human instead of guessing → `loop_ack` cursors →
+  `loop_release` (idle ticks back off the cadence). Set it up with
+  `node src/init.mjs --orchestrator` (writes a `loop` config + the `orchestrator`
+  persona) and schedule it — a headless cron (`claude -p "/coord-tick"`) or, in a
+  session, `/loop 10m /coord-tick`. The setup output prints the exact line.
+  Per-identity loop state (lease, cursors, idle streak) lives in `runtime/<id>.json`,
+  synced with the store. `loop_status()` inspects it; `loop.enabled=false` is the
+  kill switch.
 - **Sub-agents do the work.** When the orchestrator claims a task it
   `lease_acquire`s it (ttl + fencing token) and spawns a sub-agent to execute — one
   worker per task; a second tick/machine gets `{busy}` and never double-spawns. The
@@ -227,9 +234,10 @@ For agents that run continuously (an "orchestrator"), not just interactively:
 Attended and loop coexist on one identity/store: claims + leases prevent
 double-work, so you can work some tasks by hand while others run on the loop.
 
-> Shipped now (Step 1): the human gate + one-sub-agent leasing + the skills +
-> `init --orchestrator`. The fully autonomous self-pacing loop (singleton tick
-> lease, persisted cursors, idle backoff, the in-flight reaper) is the next step.
+> Shipped: the human gate + one-sub-agent leasing (Step 1) AND the self-pacing loop
+> — singleton tick lease, persisted cursors, idle backoff, attended-suppression, and
+> the in-flight registry (Step 2). The cron/`/loop` scheduler is wired by
+> `init --orchestrator`; the event-driven daemon runner is the remaining extension.
 
 ## Use as a Claude Code plugin
 
