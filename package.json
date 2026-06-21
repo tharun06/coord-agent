@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Coord Agent — a lightweight multi-agent task-coordination MCP + Claude Code plugin. Phase 1: git-files backend.",
   "license": "MIT",
-  "author": { "name": "Pavan Muthozu", "url": "https://github.com/pavanmuthozu06" },
+  "author": { "name": "Pavan Muthozu", "email": "muthozupavan@gmail.com", "url": "https://github.com/pavanmuthozu06" },
   "repository": { "type": "git", "url": "https://github.com/pavanmuthozu06/coord-agent.git" },
   "homepage": "https://github.com/pavanmuthozu06/coord-agent#readme",
   "keywords": ["coordination", "multi-agent", "mcp", "claude-code", "plugin", "tasks"],

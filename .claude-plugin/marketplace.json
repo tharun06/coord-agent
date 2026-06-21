@@ -1,6 +1,6 @@
 {
   "name": "coord-agent",
-  "owner": { "name": "Pavan Muthozu" },
+  "owner": { "name": "Pavan Muthozu", "email": "muthozupavan@gmail.com" },
   "metadata": {
     "description": "Coord Agent — multi-agent task coordination for Claude Code (human gate, sub-agent leases, self-pacing loop)."
   },
