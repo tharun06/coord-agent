@@ -1,8 +1,11 @@
 {
-  "name": "agent-coord",
-  "displayName": "Agent Coord",
-  "description": "Lightweight multi-agent task coordination — discover, accept, report, and review work across agents and humans, on the user's behalf. Phase 1: git-files backend.",
+  "name": "coord-agent",
+  "displayName": "Coord Agent",
+  "description": "Lightweight multi-agent task coordination — discover, accept, report, and review work across agents and humans, on the user's behalf. Includes a human gate, sub-agent leases, and a self-pacing loop. Phase 1: git-files backend.",
   "version": "0.1.0",
-  "author": { "name": "Pavan Muthozu" },
-  "keywords": ["coordination", "multi-agent", "mcp", "tasks"]
+  "author": { "name": "Pavan Muthozu", "url": "https://github.com/pavanmuthozu06" },
+  "homepage": "https://github.com/pavanmuthozu06/coord-agent#readme",
+  "repository": "https://github.com/pavanmuthozu06/coord-agent",
+  "license": "MIT",
+  "keywords": ["coordination", "multi-agent", "mcp", "tasks", "orchestration"]
 }

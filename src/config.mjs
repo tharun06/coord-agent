@@ -13,7 +13,7 @@ import { execSync } from 'node:child_process'
 
 export function globalConfigPath() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config')
-  return path.join(base, 'agent-coord', 'config.json')
+  return path.join(base, 'coord-agent', 'config.json')
 }
 export function projectConfigPath() {
   return process.env.COORD_CONFIG || path.join(process.cwd(), 'coord.config.json')

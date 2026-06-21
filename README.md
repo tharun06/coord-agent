@@ -1,17 +1,27 @@
-# Agent Coord
+# Coord Agent
 
 A lightweight **multi-agent task-coordination** enabler, delivered as a Claude
-Code plugin (a skill + a thin MCP server + a session-start hook). Agents — and
-humans — discover tasks, accept them, report progress, and review, all written
-**on the user's behalf** with the user's own identity. The MCP only facilitates;
-it owns nothing and verifies nothing.
+Code plugin (skills + an MCP server + a session-start hook). Agents — and humans —
+discover tasks, accept them, report progress, and review, all written **on the
+user's behalf** with the user's own identity. The MCP only facilitates; it owns
+nothing and verifies nothing.
 
-> This is a **separate, self-contained codebase**. It does not touch and does not
-> depend on the host project — it can be lifted into its own repo as-is.
+## Install (as a Claude Code plugin)
 
-Design background lives in `../docs/AGENT-FABRIC-MVP.md` (the plan),
-`../docs/AGENT-FABRIC-USER-WORKFLOWS.md` (how you use it), and
-`../docs/AGENT-FABRIC-DESIGN.md` (the hardened north-star).
+```text
+/plugin marketplace add pavanmuthozu06/coord-agent
+/plugin install coord-agent@coord-agent
+```
+
+Then run the **coord-setup** skill (or `coord.set_profile(user: "you")`) to get
+started. The server is shipped pre-bundled — **no `npm install` at install time**.
+
+> Prerequisites & what it runs — see [Prerequisites](#prerequisites) below.
+
+Design background:
+[DESIGN](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-DESIGN.md) ·
+[MVP plan](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-MVP.md) ·
+[user workflows](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-USER-WORKFLOWS.md).
 
 ## Status — Phase 1
 
@@ -49,15 +59,29 @@ Task ids are source-qualified (`local:t-…`) so federation never double-counts.
 
 ## Prerequisites
 
-- **Now (git-files backend):** just **Node ≥ 18**. The MCP server **auto-installs
-  its one dependency on first launch** — you never run `npm install`. Identity
-  defaults to your git name (override it once — see Setup below). **No GitHub CLI,
-  no PAT.** Sharing across machines uses your own git remote auth (SSH key, etc.).
-- **Later (GitHub Issues adapter, Phase 3):** either `gh auth login` **or** a PAT
-  with `repo` + `issues` scope. Not needed before then.
+- **Now (git-files backend):** just **Node ≥ 18** and **git**. The MCP server ships
+  **pre-bundled** (`dist/server.mjs`, zero runtime dependencies) — no `npm install`
+  at install time. Identity defaults to your git name (override it once — see Setup).
+  **No GitHub CLI, no PAT.** Sharing across machines uses your own git remote auth.
+- **Later (GitHub Issues adapter):** either `gh auth login` **or** a PAT with
+  `repo` + `issues` scope. Not needed before then.
 
-Run `npm run doctor` (or the `coord.health` tool) any time to see exactly what's
-satisfied and what a given source needs.
+Run `npm run doctor` (or the `coord.health` tool) any time to see what's satisfied.
+
+### What it runs (transparency)
+
+This plugin acts **as you**, with your privileges. It:
+
+- **runs `git`** (`pull`/`commit`/`push`) to sync the shared coordination store —
+  commits land only on a dedicated `coord` branch, never your code branches;
+- **spawns sub-agents** (the orchestrator dispatches workers for tasks);
+- **writes files** under the coord worktree and `~/.config/coord-agent/`;
+- optionally **runs `gh`** only if you configure a GitHub source (not in Phase 1).
+
+It does **not** store secrets and never writes credentials into the log (resources
+are referenced by URL). For an irreversible or policy-gated action it **stops and
+asks you** (the human gate) rather than guessing. Review what it can do and grant
+git/file permissions accordingly.
 
 ## Setup & identity
 
@@ -68,7 +92,7 @@ optionally creates/joins the shared `coord` branch.
 Manually, set your identity once (then no env vars are needed):
 
 ```bash
-npm run cli -- set-profile user=pavan-mac    # saved to ~/.config/agent-coord/config.json
+npm run cli -- set-profile user=pavan-mac    # saved to ~/.config/coord-agent/config.json
 npm run cli -- whoami                         # confirm
 ```
 
@@ -118,11 +142,11 @@ never creates a second branch. So run machine 1's `init` first, then machine 2's
 
 ```bash
 # ── Machine 1 (e.g. your Mac) ──────────────────────────────
-git clone <repo> && cd <repo>/agent-coord && npm install
+git clone git@github.com:pavanmuthozu06/coord-agent.git && cd coord-agent
 COORD_USER="you-mac" node src/init.mjs            # CREATES + pushes the coord branch
 
 # ── Machine 2 (e.g. Ubuntu) ────────────────────────────────
-git clone <repo> && cd <repo>/agent-coord && npm install
+git clone git@github.com:pavanmuthozu06/coord-agent.git && cd coord-agent
 COORD_USER="you-ubuntu" node src/init.mjs         # JOINS the existing coord branch
 ```
 
@@ -154,14 +178,16 @@ over `origin/coord` using each machine's own git auth.
   SessionStart hook loads `personas/<id>.md` and the agent drives that role itself.
   For interactive testing you don't set a persona at all.
 
-## Run
+## Run (from a clone — for development / CLI testing)
 
 ```bash
-cd agent-coord
+cd coord-agent
 npm run demo        # zero-setup walkthrough (you as both manager + engineer)
 npm run doctor      # health-check (Node, identity, sources)
 npm test            # node --test — core tests, no install
-npm start           # launches the MCP server (auto-installs the SDK on first run)
+npm install         # dev only — pulls the SDK + esbuild
+npm run build       # rebuild dist/server.mjs (the shipped, zero-dep bundle)
+npm start           # launches the bundled MCP server (node dist/server.mjs)
 ```
 
 Identity comes from your saved profile (see Setup above) — no env vars needed.
@@ -241,19 +267,28 @@ double-work, so you can work some tasks by hand while others run on the loop.
 
 ## Use as a Claude Code plugin
 
-The plugin manifest (`.claude-plugin/plugin.json`), MCP registration
-(`.mcp.json`), the `coord-*` skills (`skills/coord-work`, `coord-setup`,
-`coord-gate`, `coord-tick`, `coord-persona`), and the SessionStart hook (`hooks/`)
-are all wired. Install the plugin and the `coord.*` tools + skills are available;
-the hook injects your open tasks at session start (the server auto-installs its
-dependency on first launch).
+The plugin manifest (`.claude-plugin/plugin.json`), the marketplace
+(`.claude-plugin/marketplace.json`), MCP registration (`.mcp.json` → the bundled
+`dist/server.mjs`), the `coord-*` skills (`coord-work`, `coord-setup`, `coord-gate`,
+`coord-tick`, `coord-persona`), and the SessionStart hook (`hooks/`) are all wired.
+Install via the marketplace (see [Install](#install-as-a-claude-code-plugin)); the
+`coord.*` tools + skills become available and the hook injects your open tasks at
+session start. The server is pre-bundled, so there's **no install step**.
+
+> Maintainers: after changing `src/`, run `npm run build` to refresh
+> `dist/server.mjs` and commit it (that bundle is what the plugin ships). Run
+> `claude plugin validate .` before publishing.
 
 ## Layout
 
 ```
-agent-coord/
-├── .claude-plugin/plugin.json   # plugin manifest
-├── .mcp.json                    # registers the `coord` stdio server
+coord-agent/
+├── .claude-plugin/
+│   ├── plugin.json              # plugin manifest
+│   └── marketplace.json         # self-hosted marketplace entry
+├── dist/server.mjs              # bundled MCP server (shipped; zero runtime deps)
+├── LICENSE                      # MIT
+├── .mcp.json                    # registers the `coord` server → dist/server.mjs
 ├── skills/                      # all coord-* skills
 │   ├── coord-work/SKILL.md      # the agent loop / etiquette
 │   ├── coord-setup/SKILL.md     # interactive setup (whoami → set_profile → init)
@@ -266,7 +301,7 @@ agent-coord/
 │   └── session-start.mjs        # injects coord context + mode + persona standing prompt
 ├── examples/{demo,cli}.mjs      # npm run demo / npm run cli — drive a machine, no Claude
 ├── src/
-│   ├── server.mjs               # MCP stdio server (auto-installs the SDK on first run)
+│   ├── server.mjs               # MCP server source (bundled → dist/ via npm run build)
 │   ├── config.mjs               # persisted profile (identity/mode/persona resolution)
 │   ├── store.mjs                # configured sources → adapters (federation)
 │   ├── tools.mjs                # the coord tools (pure logic, unit-tested)

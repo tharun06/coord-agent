@@ -1,38 +1,16 @@
 #!/usr/bin/env node
-// MCP stdio server for coord.
-//
-// Self-bootstrapping: if the MCP SDK isn't installed yet, it installs it ONCE on
-// first launch (logging only to stderr so the stdio JSON stream stays clean) — so
-// you never have to run `npm install` yourself. After that this is a thin wrapper;
-// all logic lives in src/tools.mjs. Identity/mode/persona come from the persisted
-// profile (src/config.mjs), resolved live so `set_profile` takes effect at once.
+// MCP stdio server for coord. Static imports → bundled to dist/server.mjs with
+// esbuild (`npm run build`), so the shipped plugin has ZERO runtime dependencies
+// and never runs `npm install`. All logic lives in src/tools.mjs; identity/mode/
+// persona come from the persisted profile (src/config.mjs), resolved live so
+// `set_profile` takes effect at once.
 
-import { existsSync } from 'node:fs'
-import { execSync } from 'node:child_process'
-import path from 'node:path'
-import url from 'node:url'
-
-const here = path.dirname(url.fileURLToPath(import.meta.url))
-const root = path.join(here, '..')
-
-if (!existsSync(path.join(root, 'node_modules', '@modelcontextprotocol', 'sdk'))) {
-  console.error('coord: installing dependencies (one-time)…')
-  try {
-    execSync('npm install --no-audit --no-fund', { cwd: root, stdio: ['ignore', 2, 2] })
-  } catch (e) {
-    console.error('coord: auto-install failed —', e?.message || e)
-    console.error('coord: run `npm install` in', root)
-    process.exit(1)
-  }
-}
-
-// Dynamic imports AFTER the dependency is guaranteed present.
-const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
-const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js')
-const { CallToolRequestSchema, ListToolsRequestSchema } = await import('@modelcontextprotocol/sdk/types.js')
-const { createStore } = await import('./store.mjs')
-const { makeTools } = await import('./tools.mjs')
-const { loadProfile } = await import('./config.mjs')
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { createStore } from './store.mjs'
+import { makeTools } from './tools.mjs'
+import { loadProfile } from './config.mjs'
 
 const TOOLS = [
   { name: 'whoami', description: 'Who am I to coord — identity, mode, persona, and configured sources.', inputSchema: { type: 'object', properties: {} } },
@@ -70,7 +48,7 @@ const tools = makeTools(store, {
   },
 })
 
-const server = new Server({ name: 'agent-coord', version: '0.1.0' }, { capabilities: { tools: {} } })
+const server = new Server({ name: 'coord-agent', version: '0.1.0' }, { capabilities: { tools: {} } })
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const fn = tools[req.params.name]

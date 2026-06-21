@@ -1,20 +1,29 @@
 {
-  "name": "agent-coord",
+  "name": "coord-agent",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Agent Coord — a lightweight multi-agent task-coordination MCP. Phase 1: git-files backend.",
-  "bin": { "agent-coord-mcp": "./src/server.mjs" },
+  "description": "Coord Agent — a lightweight multi-agent task-coordination MCP + Claude Code plugin. Phase 1: git-files backend.",
+  "license": "MIT",
+  "author": { "name": "Pavan Muthozu", "url": "https://github.com/pavanmuthozu06" },
+  "repository": { "type": "git", "url": "https://github.com/pavanmuthozu06/coord-agent.git" },
+  "homepage": "https://github.com/pavanmuthozu06/coord-agent#readme",
+  "keywords": ["coordination", "multi-agent", "mcp", "claude-code", "plugin", "tasks"],
+  "bin": { "coord-agent-mcp": "./dist/server.mjs" },
   "scripts": {
+    "build": "esbuild src/server.mjs --bundle --platform=node --format=esm --outfile=dist/server.mjs",
     "init": "node src/init.mjs",
     "demo": "node examples/demo.mjs",
     "cli": "node examples/cli.mjs",
-    "start": "node src/server.mjs",
+    "start": "node dist/server.mjs",
     "doctor": "node src/doctor.mjs",
     "test": "node --test"
   },
   "engines": { "node": ">=18" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
   }
 }
