@@ -37,6 +37,10 @@ the push / hard-stop Stop-gate. (Jira is out of scope — see the plan.)
 | `log(task, message, kind?, as?)` | append progress/notes (`as`: user / agent) |
 | `read(task, after?)` | read the thread by cursor — never just the newest entry |
 | `activity(limit?)` | where the work is going on, and who is on it |
+| `await_input(task, question, …)` | park for a human + ask clearly (status → `needs_human`) |
+| `pending_inputs(mine?)` | the human inbox — parked questions awaiting an answer |
+| `resolve_input(task, answer)` | human answers → resume the task |
+| `lease_acquire / renew / release(task, …)` | one sub-agent per task (ttl + fencing token) |
 
 A task is one JSON file under `<root>/tasks/<id>.json` with an append-only `log`.
 Task ids are source-qualified (`local:t-…`) so federation never double-counts.
@@ -196,6 +200,36 @@ local source at `coord/`):
   ]
 }
 ```
+
+## Long-running loop, sub-agents & the human gate
+
+For agents that run continuously (an "orchestrator"), not just interactively:
+
+- **The loop.** The `coord-tick` skill is one poll of the board: sync → pick up
+  matching open work → dispatch a sub-agent per task → keep leases fresh → escalate
+  to a human instead of guessing. Set it up with `node src/init.mjs --orchestrator`
+  (writes a `loop` config + the `orchestrator` persona) and schedule it — a headless
+  cron (`claude -p "/coord-tick"`) or, in a session, `/loop 10m /coord-tick`. The
+  setup output prints the exact line.
+- **Sub-agents do the work.** When the orchestrator claims a task it
+  `lease_acquire`s it (ttl + fencing token) and spawns a sub-agent to execute — one
+  worker per task; a second tick/machine gets `{busy}` and never double-spawns. The
+  worker logs milestones and calls `lease_release(outcome)`; a dead worker's lease
+  goes stale and the task becomes re-dispatchable (never a deadlock).
+- **The human gate — wait, don't guess.** When something is irreversible, ambiguous,
+  or policy-gated (`gates.deny`/`needs`/`paths` in config), the agent calls
+  `await_input` and parks the task as `needs_human` instead of acting. Parked tasks
+  are skipped by the loop (no spinning) and surface to the human via
+  `pending_inputs` and the SessionStart `⛔ NEEDS YOU` block. The human answers with
+  `resolve_input`, and the agent resumes from exactly where it parked. See the
+  `human-gate` and `coord-tick` skills.
+
+Attended and loop coexist on one identity/store: claims + leases prevent
+double-work, so you can work some tasks by hand while others run on the loop.
+
+> Shipped now (Step 1): the human gate + one-sub-agent leasing + the skills +
+> `init --orchestrator`. The fully autonomous self-pacing loop (singleton tick
+> lease, persisted cursors, idle backoff, the in-flight reaper) is the next step.
 
 ## Use as a Claude Code plugin
 

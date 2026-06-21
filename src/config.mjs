@@ -43,6 +43,10 @@ export function loadProfile() {
     mode: process.env.COORD_MODE || proj.mode || glob.mode || 'attended',
     persona: process.env.COORD_PERSONA || proj.persona || glob.persona || null,
     sources: proj.sources || glob.sources, // undefined → store uses its default
+    // Loop / dispatch / gates — opt-in; empty defaults mean zero behavior change.
+    loop: proj.loop || glob.loop || { enabled: false, runner: 'cron', interval_s: 600 },
+    dispatch: proj.dispatch || glob.dispatch || { max_inflight: 3, lease_ttl_sec: 600, worker_cmd: 'claude -p' },
+    gates: proj.gates || glob.gates || { deny: [], needs: [], paths: [] },
     projPath,
     globPath,
   }

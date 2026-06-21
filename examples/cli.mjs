@@ -24,9 +24,9 @@ function args(rest) {
     if (i < 0) continue
     const k = r.slice(0, i)
     let v = r.slice(i + 1)
-    if (k === 'needs') v = v.split(',').filter(Boolean)
+    if (k === 'needs' || k === 'options') v = v.split(',').filter(Boolean)
     if (k === 'mine') v = v === 'true'
-    if (k === 'after') v = Number(v)
+    if (k === 'after' || k === 'ttl_sec') v = Number(v)
     o[k] = v
   }
   return o
@@ -49,8 +49,14 @@ switch (cmd) {
   case 'read': out = await tools.read(a); break
   case 'activity': out = await tools.activity(a); break
   case 'health': out = await tools.health(); break
+  case 'await-input': out = await tools.await_input(a); break
+  case 'pending': out = await tools.pending_inputs(a); break
+  case 'resolve': out = await tools.resolve_input(a); break
+  case 'lease-acquire': out = await tools.lease_acquire(a); break
+  case 'lease-renew': out = await tools.lease_renew(a); break
+  case 'lease-release': out = await tools.lease_release(a); break
   default:
-    console.error('usage: cli.mjs <whoami|set-profile|post|find|accept|log|read|activity|health> key=value …')
+    console.error('usage: cli.mjs <whoami|set-profile|post|find|accept|log|read|activity|health|await-input|pending|resolve|lease-acquire|lease-renew|lease-release> key=value …')
     process.exit(1)
 }
 console.log(JSON.stringify(out, null, 2))

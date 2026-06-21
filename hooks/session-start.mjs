@@ -17,7 +17,21 @@ async function main() {
     const tools = makeTools(store)
     const mine = (await tools.find_tasks({ mine: true })).tasks
     const open = (await tools.find_tasks({ status: 'open' })).tasks
+    const pending = (await tools.pending_inputs({ mine: true })).pending
     const fmt = (t) => `${t.task} [${t.status}] ${t.title}`
+
+    let gate = ''
+    if (pending.length) {
+      gate = '\n⛔ NEEDS YOU — parked questions waiting on your answer:\n' + pending.map((p) =>
+        `  • ${p.task} "${p.title}" — ${p.ask.question}` +
+        (p.ask.options ? ` [${p.ask.options.join(' · ')}]` : '') +
+        (p.ask.recommend ? ` (recommend: ${p.ask.recommend})` : '') +
+        `\n    answer: coord.resolve_input(task:"${p.task}", answer:"…")`
+      ).join('\n')
+    }
+    const loopLine = p.loop?.enabled
+      ? `\nLoop: ${p.loop.runner || 'cron'}, every ${p.loop.interval_s || 600}s (run the coord-tick skill each tick).`
+      : ''
 
     let standing = ''
     if (p.mode === 'persona' && p.persona) {
@@ -33,7 +47,7 @@ async function main() {
       `Not set up yet? run the coord-setup skill, or coord.set_profile(user: "you").`,
       `Your tasks (created or assigned): ${mine.length ? mine.map(fmt).join('; ') : 'none'}.`,
       `Open & unclaimed: ${open.length ? open.map((t) => `${t.task} ${t.title}`).join('; ') : 'none'}.`,
-    ].join('\n') + standing
+    ].join('\n') + loopLine + gate + standing
   } catch (e) {
     ctx = `Agent Coord active (context load skipped: ${e?.message || e}).`
   }

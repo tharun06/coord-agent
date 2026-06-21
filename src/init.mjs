@@ -101,9 +101,26 @@ const cfg = {
     { id: 'local', type: 'gitfiles', root: wtPath, default: true, sync: { enabled: true, remote: remote || 'origin', branch } },
   ],
 }
+// Opt-in loop: --orchestrator sets this clone up as a long-running loop runner.
+const interval = Number(flag('interval', 600)) || 600
+if (flag('orchestrator')) {
+  cfg.mode = 'persona'
+  cfg.persona = 'orchestrator'
+  cfg.loop = { enabled: true, runner: 'cron', interval_s: interval }
+  cfg.dispatch = { max_inflight: 3, lease_ttl_sec: 600, worker_cmd: 'claude -p' }
+  cfg.gates = { deny: [], needs: [], paths: [] }
+}
 const cfgPath = path.join(repoRoot, 'coord.config.json')
 await fs.writeFile(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
 console.log(`• wrote ${cfgPath}`)
+
+if (cfg.loop?.enabled) {
+  const mins = Math.max(1, Math.round(interval / 60))
+  console.log(`\n• loop enabled (orchestrator persona). Schedule the tick:`)
+  console.log(`    headless cron:  */${mins} * * * *  cd ${repoRoot} && claude -p "/coord-tick"`)
+  console.log(`    in a session:   /loop ${mins}m /coord-tick`)
+  console.log(`  (or ask the coord-setup skill to schedule it). Configure gates in coord.config.json.`)
+}
 
 console.log('\nDone. The MCP server reads coord.config.json at startup.')
 console.log('coord.config.json holds a machine-specific absolute path — add it to your repo .gitignore.')
