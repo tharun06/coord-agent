@@ -276,10 +276,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -607,11 +607,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -828,16 +828,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path5 = []) => {
+  const processError = (error3, path6 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -11637,8 +11637,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path5) {
-      let input = path5;
+    function removeDotSegments(path6) {
+      let input = path6;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -11890,8 +11890,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path5, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const [path6, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -15284,12 +15284,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs4, exportName) {
+    function addFormats(ajv, list, fs5, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs4[f]);
+        ajv.addFormat(f, fs5[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -16221,8 +16221,13 @@ function gitFilesAdapter({ id = "local", root = "coord", sync = null } = {}) {
     },
     async list() {
       pull2();
-      await ensure();
-      const names = (await fs.readdir(tasksDir)).filter((n) => n.endsWith(".json"));
+      let names;
+      try {
+        names = (await fs.readdir(tasksDir)).filter((n) => n.endsWith(".json"));
+      } catch (e) {
+        if (e.code === "ENOENT") return [];
+        throw e;
+      }
       const out = [];
       for (const n of names) {
         const t = await readRaw(n.replace(/\.json$/, ""));
@@ -16279,7 +16284,7 @@ function createStore({
 }
 
 // src/health.mjs
-import { promises as fs3 } from "node:fs";
+import { promises as fs3, constants as fsc } from "node:fs";
 import path3 from "node:path";
 import { execSync } from "node:child_process";
 
@@ -16328,11 +16333,22 @@ async function loadPersona(id, { dir = process.env.COORD_PERSONA_DIR || defaultD
 async function probeGitfiles(root) {
   const tasksDir = path3.join(root || "coord", "tasks");
   try {
-    await fs3.mkdir(tasksDir, { recursive: true });
-    const probe = path3.join(tasksDir, ".health-probe");
-    await fs3.writeFile(probe, "ok");
-    await fs3.rm(probe);
-    return { ok: true, detail: `writable (${tasksDir})` };
+    let dir = tasksDir;
+    for (; ; ) {
+      try {
+        await fs3.access(dir, fsc.W_OK);
+        break;
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+        const parent = path3.dirname(dir);
+        if (parent === dir) throw e;
+        dir = parent;
+      }
+    }
+    return {
+      ok: true,
+      detail: dir === tasksDir ? `writable (${tasksDir})` : `not created yet \u2014 will be on first write (${tasksDir}; ${dir} is writable)`
+    };
   } catch (e) {
     return { ok: false, detail: `NOT writable (${tasksDir}: ${e.code || e.message})` };
   }
@@ -16473,11 +16489,134 @@ async function saveGlobalProfile(patch) {
   return { path: p, profile: next };
 }
 
+// src/initlib.mjs
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { promises as fs4 } from "node:fs";
+import path5 from "node:path";
+function tryGit2(args, opts = {}) {
+  try {
+    return { ok: true, out: execFileSync2("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts }).trim() };
+  } catch (e) {
+    return { ok: false, error: (e.stderr || e.message || "").toString().trim() };
+  }
+}
+async function exists(p) {
+  try {
+    await fs4.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function runInit({ cwd = process.cwd(), branch = "coord", path: wtArg = null, orchestrator = false, interval = 600 } = {}) {
+  const steps = [];
+  const warnings = [];
+  const top = tryGit2(["rev-parse", "--show-toplevel"], { cwd });
+  if (!top.ok) {
+    return { error: "not_a_git_repo", message: "Not inside a git repository. Run this from the repo you want to coordinate in." };
+  }
+  const repoRoot = top.out;
+  const repoName = path5.basename(repoRoot);
+  const wtPath = path5.resolve(typeof wtArg === "string" && wtArg ? wtArg : path5.join(repoRoot, "..", `${repoName}-coord`));
+  const remotes = (tryGit2(["-C", repoRoot, "remote"]).out || "").split("\n").filter(Boolean);
+  const remote = remotes.includes("origin") ? "origin" : null;
+  steps.push(`coord init \u2192 orphan branch "${branch}", worktree at ${wtPath}`);
+  if (await exists(wtPath)) {
+    steps.push("\u2022 worktree path already exists \u2014 reusing");
+  } else {
+    const localHas = tryGit2(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
+    let remoteHas = false;
+    if (remote) {
+      tryGit2(["-C", repoRoot, "fetch", remote, "--quiet"]);
+      remoteHas = tryGit2(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}`]).ok;
+    }
+    let r = { ok: true };
+    if (localHas) {
+      r = tryGit2(["-C", repoRoot, "worktree", "add", wtPath, branch]);
+      steps.push(`\u2022 attached existing local "${branch}" branch as a worktree`);
+    } else if (remoteHas) {
+      r = tryGit2(["-C", repoRoot, "worktree", "add", "--track", "-b", branch, wtPath, `${remote}/${branch}`]);
+      steps.push(`\u2022 joined existing common ground "${remote}/${branch}" as a worktree`);
+    } else {
+      const d = tryGit2(["-C", repoRoot, "worktree", "add", "--detach", wtPath]);
+      if (!d.ok) return { error: "worktree_failed", message: `worktree add --detach failed: ${d.error}`, steps };
+      tryGit2(["-C", wtPath, "checkout", "--orphan", branch]);
+      tryGit2(["-C", wtPath, "rm", "-rf", "."]);
+      tryGit2(["-C", wtPath, "clean", "-fd"]);
+      steps.push(`\u2022 created orphan "${branch}" branch (no shared history with main)`);
+    }
+    if (!r.ok) return { error: "worktree_failed", message: `worktree add failed: ${r.error}`, steps };
+  }
+  await fs4.mkdir(path5.join(wtPath, "tasks"), { recursive: true });
+  await fs4.writeFile(path5.join(wtPath, "tasks", ".gitkeep"), "");
+  await fs4.writeFile(
+    path5.join(wtPath, "README.md"),
+    "# coord store\n\nAgent Coord coordination state (orphan branch \u2014 not code).\nManaged by the `coord` MCP. Do not put source code here.\n"
+  );
+  await fs4.writeFile(path5.join(wtPath, ".gitattributes"), "tasks/*.json merge=union\n");
+  tryGit2(["-C", wtPath, "add", "-A"]);
+  const committed = tryGit2(["-C", wtPath, "commit", "-m", "coord: init store"]);
+  steps.push(committed.ok ? "\u2022 seeded + committed coord store" : "\u2022 store already seeded (nothing to commit)");
+  let pushed = null;
+  if (remote) {
+    const p = tryGit2(["-C", wtPath, "push", "-u", remote, branch]);
+    pushed = p.ok;
+    steps.push(p.ok ? `\u2022 pushed "${branch}" to ${remote}` : `\u2022 push skipped/failed: ${p.error}`);
+  } else {
+    steps.push('\u2022 no "origin" remote \u2014 created locally only (add a remote + push to share across machines)');
+  }
+  const cfgPath = path5.join(repoRoot, "coord.config.json");
+  let cfg = {};
+  try {
+    cfg = JSON.parse(await fs4.readFile(cfgPath, "utf8"));
+  } catch {
+    cfg = {};
+  }
+  const source = { id: "local", type: "gitfiles", root: wtPath, default: true, sync: { enabled: true, remote: remote || "origin", branch } };
+  cfg.sources = [source, ...Array.isArray(cfg.sources) ? cfg.sources.filter((s) => s && s.id !== "local") : []];
+  const iv = Number(interval) || 600;
+  let schedule;
+  if (orchestrator) {
+    cfg.mode = "persona";
+    cfg.persona = "orchestrator";
+    cfg.loop = { enabled: true, runner: "cron", interval_s: iv };
+    cfg.dispatch = cfg.dispatch || { max_inflight: 3, lease_ttl_sec: 600, worker_cmd: "claude -p" };
+    cfg.gates = cfg.gates || { deny: [], needs: [], paths: [] };
+    const mins = Math.max(1, Math.round(iv / 60));
+    schedule = {
+      cron: `*/${mins} * * * *  cd ${repoRoot} && claude -p "/coord-agent:coord-tick"`,
+      session: `/loop ${mins}m /coord-agent:coord-tick`,
+      hint: "You schedule this yourself. If a headless run is denied permission for coord tools, add: --allowedTools mcp__plugin_coord-agent_coord"
+    };
+  }
+  await fs4.writeFile(cfgPath, JSON.stringify(cfg, null, 2) + "\n");
+  steps.push(`\u2022 wrote ${cfgPath}`);
+  const realCwd = await fs4.realpath(cwd).catch(() => cwd);
+  const realRoot = await fs4.realpath(repoRoot).catch(() => repoRoot);
+  if (realCwd !== realRoot) {
+    warnings.push(`Config was written to the repo root (${repoRoot}) but coord reads coord.config.json from the directory Claude was started in (${cwd}). Start Claude from the repo root for it to apply.`);
+  }
+  warnings.push("coord.config.json holds a machine-specific absolute path \u2014 add it to your repo .gitignore.");
+  if (!remote) warnings.push("To share across machines: add an origin remote and push the coord branch.");
+  return {
+    ok: true,
+    steps,
+    repo_root: repoRoot,
+    worktree: wtPath,
+    branch,
+    remote,
+    pushed,
+    config_path: cfgPath,
+    warnings,
+    ...schedule ? { schedule } : {}
+  };
+}
+
 // src/tools.mjs
 var now = () => (/* @__PURE__ */ new Date()).toISOString();
 var newId = () => `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-function makeTools(store2, { profile } = {}) {
-  const getProfile = profile || (() => ({ identity: store2.identity, mode: store2.mode, persona: store2.persona }));
+function makeTools(store, { profile } = {}) {
+  const getProfile = profile || (() => ({ identity: store.identity, mode: store.mode, persona: store.persona }));
   function author(as) {
     const { mode, persona, identity } = getProfile();
     const kind = as || (mode === "persona" ? "agent" : "user");
@@ -16487,9 +16626,9 @@ function makeTools(store2, { profile } = {}) {
   function resolve(ref) {
     const s = String(ref);
     const i = s.indexOf(":");
-    if (i < 0) return { adapter: store2.def, nativeId: s };
-    const a = store2.byId[s.slice(0, i)];
-    return a ? { adapter: a, nativeId: s.slice(i + 1) } : { adapter: store2.def, nativeId: s };
+    if (i < 0) return { adapter: store.def, nativeId: s };
+    const a = store.byId[s.slice(0, i)];
+    return a ? { adapter: a, nativeId: s.slice(i + 1) } : { adapter: store.def, nativeId: s };
   }
   const ttlAt = (s) => new Date(Date.now() + s * 1e3).toISOString();
   const newToken = () => `lz-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -16504,11 +16643,11 @@ function makeTools(store2, { profile } = {}) {
   const blankRuntime = (id) => ({ identity: id, leases: {}, cursors: {}, idle_streak: 0, next_due: null, ticks: [], stop: false });
   async function loadRuntime() {
     const id = getProfile().identity;
-    if (!store2.def.readDoc) return blankRuntime(id);
-    return await store2.def.readDoc(RUNTIME(id)) || blankRuntime(id);
+    if (!store.def.readDoc) return blankRuntime(id);
+    return await store.def.readDoc(RUNTIME(id)) || blankRuntime(id);
   }
   async function saveRuntime(rt) {
-    if (store2.def.writeDoc) await store2.def.writeDoc(RUNTIME(rt.identity), rt, `coord: loop ${rt.identity}`);
+    if (store.def.writeDoc) await store.def.writeDoc(RUNTIME(rt.identity), rt, `coord: loop ${rt.identity}`);
     return rt;
   }
   const isFresh = (l) => l && l.expires_at && Date.parse(l.expires_at) > Date.now();
@@ -16520,7 +16659,7 @@ function makeTools(store2, { profile } = {}) {
         identity: p.identity,
         mode: p.mode,
         persona: p.persona || null,
-        sources: store2.adapters.map((a) => ({ id: a.sourceId, type: a.type }))
+        sources: store.adapters.map((a) => ({ id: a.sourceId, type: a.type }))
       };
     },
     // Persist identity/mode/persona once (global profile) — no more env vars.
@@ -16537,11 +16676,17 @@ function makeTools(store2, { profile } = {}) {
       };
     },
     async configure({ sources } = {}) {
-      return { ok: true, sources, note: "server reads sources from coord.config.json at startup" };
+      return { ok: true, sources, note: "sources come from coord.config.json; the server re-reads it when the file changes" };
+    },
+    // Set up the shared coordination store for the current git repo (orphan
+    // `coord` branch as a separate worktree + coord.config.json). Idempotent.
+    // This is what plugin users run — there is no `npm run init` in their repo.
+    async init({ cwd, branch, path: wt, orchestrator, interval } = {}) {
+      return runInit({ cwd: cwd || process.cwd(), branch: branch || "coord", path: wt || null, orchestrator: !!orchestrator, interval: interval || 600 });
     },
     async health() {
       const p = getProfile();
-      return checkHealth({ sources: store2.sources, identity: p.identity, mode: p.mode, persona: p.persona });
+      return checkHealth({ sources: store.sources, identity: p.identity, mode: p.mode, persona: p.persona });
     },
     async post_task({ title, details = "", needs = [], assign_to = null } = {}) {
       if (!title) return { error: "title_required" };
@@ -16556,17 +16701,17 @@ function makeTools(store2, { profile } = {}) {
         assignee: assign_to,
         created_by: me,
         created_at: now(),
-        source: store2.def.sourceId,
+        source: store.def.sourceId,
         log: [{ seq: 0, ts: now(), author: author(), kind: "note", message: `created task: ${title}` }]
       };
-      await store2.def.create(t);
-      if (assign_to) await store2.def.append(id, { ts: now(), author: author(), kind: "assign", message: `assigned to ${assign_to}` });
-      return { task: gid(store2.def, t), status: t.status };
+      await store.def.create(t);
+      if (assign_to) await store.def.append(id, { ts: now(), author: author(), kind: "assign", message: `assigned to ${assign_to}` });
+      return { task: gid(store.def, t), status: t.status };
     },
     async find_tasks({ status = null, tag = null, mine = false } = {}) {
       const me = getProfile().identity;
       const tasks = [];
-      for (const a of store2.adapters) {
+      for (const a of store.adapters) {
         for (const t of await a.list()) {
           if (status && t.status !== status) continue;
           if (tag && !(t.needs || []).includes(tag)) continue;
@@ -16584,6 +16729,24 @@ function makeTools(store2, { profile } = {}) {
       await adapter.update(nativeId, { status: "in_progress", assignee: me });
       await adapter.append(nativeId, { ts: now(), author: author(), kind: "accept", message: `${me} accepted` });
       return { ok: true, task, status: "in_progress", assignee: me };
+    },
+    // Close a task (terminal). Ownership is advisory like the rest of coord: the
+    // assignee or the creator may close it (anyone, if unassigned). It REFUSES
+    // while a human question is open (the gate can't be bypassed) or while another
+    // identity holds a live worker lease. Idempotent.
+    async complete_task({ task, message = "" } = {}) {
+      const me = getProfile().identity;
+      const { adapter, nativeId } = resolve(task);
+      const t = await adapter.read(nativeId);
+      if (!t) return { error: "not_found" };
+      if (t.status === "done") return { ok: true, task, status: "done", already_done: true };
+      if (t.assignee && t.assignee !== me && t.created_by !== me) return { error: "not_yours" };
+      const ask = openAsk(t);
+      if (ask) return { error: "needs_human", ask: ask.id };
+      if (t.lease && isFresh(t.lease) && t.lease.holder !== me) return { error: "leased", lease: t.lease };
+      await adapter.append(nativeId, { ts: now(), author: author(), kind: "done", message: message || `${me} completed` });
+      await adapter.update(nativeId, { status: "done", lease: null });
+      return { ok: true, task, status: "done" };
     },
     async log({ task, message, kind = "note", as = null } = {}) {
       if (!message) return { error: "message_required" };
@@ -16606,7 +16769,7 @@ function makeTools(store2, { profile } = {}) {
     },
     async activity({ limit = 20 } = {}) {
       const rows = [];
-      for (const a of store2.adapters) {
+      for (const a of store.adapters) {
         for (const t of await a.list()) {
           const last = t.log[t.log.length - 1];
           rows.push({ task: gid(a, t), title: t.title, status: t.status, assignee: t.assignee, last_ts: last?.ts, last: last?.message, by: last?.author });
@@ -16638,7 +16801,7 @@ function makeTools(store2, { profile } = {}) {
     async pending_inputs({ mine = false, assignee = null, source = null } = {}) {
       const me = getProfile().identity;
       const pending = [];
-      for (const a of store2.adapters) {
+      for (const a of store.adapters) {
         if (source && a.sourceId !== source) continue;
         for (const t of await a.list()) {
           if (t.status !== "needs_human") continue;
@@ -16686,8 +16849,8 @@ function makeTools(store2, { profile } = {}) {
       const t = await adapter.read(nativeId);
       if (!t) return { error: "not_found" };
       if (t.assignee && t.assignee !== me) return { error: "not_yours" };
-      const cur = t.lease;
-      if (cur && cur.expires_at && Date.parse(cur.expires_at) > Date.now()) return { busy: true, lease: cur };
+      const cur2 = t.lease;
+      if (cur2 && cur2.expires_at && Date.parse(cur2.expires_at) > Date.now()) return { busy: true, lease: cur2 };
       const lease = { holder: me, worker, token: newToken(), started_at: now(), expires_at: ttlAt(ttl_sec), ttl_sec };
       await adapter.update(nativeId, { lease });
       return { ok: true, token: lease.token, expires_at: lease.expires_at };
@@ -16735,8 +16898,8 @@ function makeTools(store2, { profile } = {}) {
     // Persist a per-task cursor AFTER the action is durably logged (monotonic).
     async loop_ack({ task, cursor } = {}) {
       const rt = await loadRuntime();
-      const cur = rt.cursors?.[task];
-      if (cur === void 0 || cursor > cur) {
+      const cur2 = rt.cursors?.[task];
+      if (cur2 === void 0 || cursor > cur2) {
         rt.cursors = { ...rt.cursors, [task]: cursor };
         await saveRuntime(rt);
       }
@@ -16779,7 +16942,7 @@ function makeTools(store2, { profile } = {}) {
     async inflight({ mine = true } = {}) {
       const me = getProfile().identity;
       const workers = [];
-      for (const a of store2.adapters) {
+      for (const a of store.adapters) {
         for (const t of await a.list()) {
           if (!t.lease) continue;
           if (mine && t.assignee !== me && t.lease.holder !== me) continue;
@@ -16803,11 +16966,13 @@ function makeTools(store2, { profile } = {}) {
 var TOOLS = [
   { name: "whoami", description: "Who am I to coord \u2014 identity, mode, persona, and configured sources.", inputSchema: { type: "object", properties: {} } },
   { name: "set_profile", description: "Persist your coord identity once (no more env vars). user = how you appear in the log; mode = attended|persona; persona = id for autonomous runs.", inputSchema: { type: "object", properties: { user: { type: "string" }, mode: { type: "string", enum: ["attended", "persona"] }, persona: { type: "string" } } } },
-  { name: "configure", description: "Register where tasks live (Phase 1: git-files). The server reads sources from coord.config.json at startup.", inputSchema: { type: "object", properties: { sources: { type: "array", items: { type: "object" } } } } },
+  { name: "configure", description: "Where tasks live (Phase 1: git-files). Sources come from coord.config.json; the server re-reads it when the file changes.", inputSchema: { type: "object", properties: { sources: { type: "array", items: { type: "object" } } } } },
+  { name: "init", description: "Set up the shared coordination store for the CURRENT git repo: creates (or joins) an orphan `coord` branch as a separate worktree next to the repo, writes/merges coord.config.json, and PUSHES the coord branch to origin if a remote exists. Idempotent. Confirm with the user before calling. orchestrator:true also enables the autonomous loop config and returns the schedule lines.", inputSchema: { type: "object", properties: { branch: { type: "string", description: 'coord branch name (default "coord")' }, path: { type: "string", description: "worktree path (default ../<repo>-coord)" }, orchestrator: { type: "boolean" }, interval: { type: "number", description: "loop interval in seconds (default 600)" } } } },
   { name: "health", description: "Health-check prerequisites: Node, identity, persona, and each configured source.", inputSchema: { type: "object", properties: {} } },
   { name: "post_task", description: "Open a new task. Optionally pre-assign with assign_to.", inputSchema: { type: "object", required: ["title"], properties: { title: { type: "string" }, details: { type: "string" }, needs: { type: "array", items: { type: "string" } }, assign_to: { type: "string" } } } },
   { name: "find_tasks", description: "Discover tasks across all configured sources. Filter by status, tag (capability), or mine.", inputSchema: { type: "object", properties: { status: { type: "string" }, tag: { type: "string" }, mine: { type: "boolean" } } } },
   { name: "accept", description: "Accept a task \u2014 sets it in_progress and assigns it to you (the handshake commitment point).", inputSchema: { type: "object", required: ["task"], properties: { task: { type: "string" } } } },
+  { name: "complete_task", description: "Close a task (status \u2192 done). Assignee or creator only. Refuses while a human question is open (needs_human) or another identity holds a live worker lease. Idempotent.", inputSchema: { type: "object", required: ["task"], properties: { task: { type: "string" }, message: { type: "string" } } } },
   { name: "log", description: 'Append a progress/message entry. as: "user" (attended) or "agent" (autonomous).', inputSchema: { type: "object", required: ["task", "message"], properties: { task: { type: "string" }, message: { type: "string" }, kind: { type: "string", enum: ["note", "milestone", "blocked", "review", "message", "done"] }, as: { type: "string", enum: ["user", "agent"] } } } },
   { name: "read", description: "Read a task thread oldest\u2192newest. Pass after=<cursor> to get only newer entries.", inputSchema: { type: "object", required: ["task"], properties: { task: { type: "string" }, after: { type: "number" } } } },
   { name: "activity", description: "Recently-touched tasks across all sources \u2014 where work is going on, and who is on it.", inputSchema: { type: "object", properties: { limit: { type: "number" } } } },
@@ -16823,20 +16988,31 @@ var TOOLS = [
   { name: "loop_status", description: "Read-only loop state \u2014 enabled, mode, interval, next_due, idle streak, leases, cursors, recent ticks, stop.", inputSchema: { type: "object", properties: {} } },
   { name: "inflight", description: "In-flight sub-agent registry, derived from coord (crash-safe). fresh:false = stale lease (reapable / re-dispatchable).", inputSchema: { type: "object", properties: { mine: { type: "boolean" } } } }
 ];
-var p0 = loadProfile();
-var store = createStore({ sources: p0.sources, identity: p0.identity, mode: p0.mode, persona: p0.persona });
-var tools = makeTools(store, {
-  profile: () => {
-    const p = loadProfile();
-    return { identity: p.identity, mode: p.mode, persona: p.persona };
+var cur = { key: null, tools: null };
+function currentTools() {
+  const p = loadProfile();
+  const key = JSON.stringify(p.sources ?? null);
+  if (key !== cur.key) {
+    const store = createStore({ sources: p.sources, identity: p.identity, mode: p.mode, persona: p.persona });
+    cur = {
+      key,
+      tools: makeTools(store, {
+        profile: () => {
+          const q = loadProfile();
+          return { identity: q.identity, mode: q.mode, persona: q.persona };
+        }
+      })
+    };
   }
-});
-var server = new Server({ name: "coord-agent", version: "0.1.0" }, { capabilities: { tools: {} } });
+  return cur.tools;
+}
+var server = new Server({ name: "coord-agent", version: "0.1.1" }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const fn = tools[req.params.name];
-  if (!fn) return { isError: true, content: [{ type: "text", text: `unknown tool: ${req.params.name}` }] };
   try {
+    const tools = currentTools();
+    const fn = tools[req.params.name];
+    if (!fn) return { isError: true, content: [{ type: "text", text: `unknown tool: ${req.params.name}` }] };
     const result = await fn(req.params.arguments || {});
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   } catch (e) {

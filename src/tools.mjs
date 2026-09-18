@@ -5,6 +5,7 @@
 
 import { checkHealth } from './health.mjs'
 import { saveGlobalProfile, loadProfile } from './config.mjs'
+import { runInit } from './initlib.mjs'
 
 const now = () => new Date().toISOString()
 const newId = () => `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -79,7 +80,14 @@ export function makeTools(store, { profile } = {}) {
     },
 
     async configure({ sources } = {}) {
-      return { ok: true, sources, note: 'server reads sources from coord.config.json at startup' }
+      return { ok: true, sources, note: 'sources come from coord.config.json; the server re-reads it when the file changes' }
+    },
+
+    // Set up the shared coordination store for the current git repo (orphan
+    // `coord` branch as a separate worktree + coord.config.json). Idempotent.
+    // This is what plugin users run — there is no `npm run init` in their repo.
+    async init({ cwd, branch, path: wt, orchestrator, interval } = {}) {
+      return runInit({ cwd: cwd || process.cwd(), branch: branch || 'coord', path: wt || null, orchestrator: !!orchestrator, interval: interval || 600 })
     },
 
     async health() {
@@ -125,6 +133,25 @@ export function makeTools(store, { profile } = {}) {
       await adapter.update(nativeId, { status: 'in_progress', assignee: me })
       await adapter.append(nativeId, { ts: now(), author: author(), kind: 'accept', message: `${me} accepted` })
       return { ok: true, task, status: 'in_progress', assignee: me }
+    },
+
+    // Close a task (terminal). Ownership is advisory like the rest of coord: the
+    // assignee or the creator may close it (anyone, if unassigned). It REFUSES
+    // while a human question is open (the gate can't be bypassed) or while another
+    // identity holds a live worker lease. Idempotent.
+    async complete_task({ task, message = '' } = {}) {
+      const me = getProfile().identity
+      const { adapter, nativeId } = resolve(task)
+      const t = await adapter.read(nativeId)
+      if (!t) return { error: 'not_found' }
+      if (t.status === 'done') return { ok: true, task, status: 'done', already_done: true }
+      if (t.assignee && t.assignee !== me && t.created_by !== me) return { error: 'not_yours' }
+      const ask = openAsk(t)
+      if (ask) return { error: 'needs_human', ask: ask.id }
+      if (t.lease && isFresh(t.lease) && t.lease.holder !== me) return { error: 'leased', lease: t.lease }
+      await adapter.append(nativeId, { ts: now(), author: author(), kind: 'done', message: message || `${me} completed` })
+      await adapter.update(nativeId, { status: 'done', lease: null })
+      return { ok: true, task, status: 'done' }
     },
 
     async log({ task, message, kind = 'note', as = null } = {}) {
@@ -330,8 +357,8 @@ export function makeTools(store, { profile } = {}) {
 }
 
 export const TOOL_NAMES = [
-  'whoami', 'set_profile', 'configure', 'health',
-  'post_task', 'find_tasks', 'accept', 'log', 'read', 'activity',
+  'whoami', 'set_profile', 'configure', 'init', 'health',
+  'post_task', 'find_tasks', 'accept', 'complete_task', 'log', 'read', 'activity',
   'await_input', 'pending_inputs', 'resolve_input',
   'lease_acquire', 'lease_renew', 'lease_release',
   'loop_claim', 'loop_ack', 'loop_release', 'loop_status', 'inflight',

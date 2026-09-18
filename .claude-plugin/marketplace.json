@@ -9,7 +9,7 @@
       "name": "coord-agent",
       "source": "./",
       "description": "Lightweight multi-agent task coordination — discover, accept, report, and review work across agents and humans, with a human gate, sub-agent leases, and a self-pacing loop. Phase 1: git-files backend.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }

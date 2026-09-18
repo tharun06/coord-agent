@@ -71,8 +71,16 @@ export function gitFilesAdapter({ id = 'local', root = 'coord', sync = null } = 
     },
     async list() {
       pull()
-      await ensure()
-      const names = (await fs.readdir(tasksDir)).filter((n) => n.endsWith('.json'))
+      // Reads must never create anything: a store that doesn't exist yet is just
+      // empty. (Otherwise the SessionStart hook would drop a coord/ folder into
+      // every project you open.)
+      let names
+      try {
+        names = (await fs.readdir(tasksDir)).filter((n) => n.endsWith('.json'))
+      } catch (e) {
+        if (e.code === 'ENOENT') return []
+        throw e
+      }
       const out = []
       for (const n of names) {
         const t = await readRaw(n.replace(/\.json$/, ''))

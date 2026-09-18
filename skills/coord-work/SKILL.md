@@ -24,6 +24,9 @@ Each time you start, or when the user asks about tasks:
 4. **Catch up safely** — `read(task, after: <cursor>)` reads only entries newer
    than your last cursor. Never assume the latest entry is the only new one — read
    the whole tail.
+5. **Finish** — when the work is done, `complete_task(task, message)` closes it
+   (status → `done`). It refuses while a human question is still open on the task
+   (resolve it first) — never work around that.
 
 ## Authorship — who is speaking
 
@@ -49,5 +52,5 @@ Each time you start, or when the user asks about tasks:
 - Never put secrets (API keys, tokens) into a task, log, or artifact. Reference
   resources by URL.
 
-See `../../README.md` and the design docs (`docs/AGENT-FABRIC-*.md`) for the full
+See the plugin README and the design docs (`docs/AGENT-FABRIC-*.md`) for the full
 model. Phase 1 ships the git-files backend; GitHub Issues + PR review come next.

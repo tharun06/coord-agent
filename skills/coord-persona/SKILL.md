@@ -24,7 +24,7 @@ Y, review like this"). Walk the user through making theirs. Be brief and confirm
 4. **Where to save** — ask:
    - **Team default** (shared, committed) → `personas/<id>.md` in the repo.
    - **Just me / override** (private, not committed) → their personal folder
-     `$COORD_PERSONA_DIR` (else suggest `~/.config/agent-coord/personas/<id>.md` and
+     `$COORD_PERSONA_DIR` (else suggest `~/.config/coord-agent/personas/<id>.md` and
      have them set `COORD_PERSONA_DIR` to it). A persona there with the **same id** as
      a repo one overrides it for that user only.
 

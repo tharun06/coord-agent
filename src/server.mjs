@@ -15,11 +15,13 @@ import { loadProfile } from './config.mjs'
 const TOOLS = [
   { name: 'whoami', description: 'Who am I to coord — identity, mode, persona, and configured sources.', inputSchema: { type: 'object', properties: {} } },
   { name: 'set_profile', description: 'Persist your coord identity once (no more env vars). user = how you appear in the log; mode = attended|persona; persona = id for autonomous runs.', inputSchema: { type: 'object', properties: { user: { type: 'string' }, mode: { type: 'string', enum: ['attended', 'persona'] }, persona: { type: 'string' } } } },
-  { name: 'configure', description: 'Register where tasks live (Phase 1: git-files). The server reads sources from coord.config.json at startup.', inputSchema: { type: 'object', properties: { sources: { type: 'array', items: { type: 'object' } } } } },
+  { name: 'configure', description: 'Where tasks live (Phase 1: git-files). Sources come from coord.config.json; the server re-reads it when the file changes.', inputSchema: { type: 'object', properties: { sources: { type: 'array', items: { type: 'object' } } } } },
+  { name: 'init', description: 'Set up the shared coordination store for the CURRENT git repo: creates (or joins) an orphan `coord` branch as a separate worktree next to the repo, writes/merges coord.config.json, and PUSHES the coord branch to origin if a remote exists. Idempotent. Confirm with the user before calling. orchestrator:true also enables the autonomous loop config and returns the schedule lines.', inputSchema: { type: 'object', properties: { branch: { type: 'string', description: 'coord branch name (default "coord")' }, path: { type: 'string', description: 'worktree path (default ../<repo>-coord)' }, orchestrator: { type: 'boolean' }, interval: { type: 'number', description: 'loop interval in seconds (default 600)' } } } },
   { name: 'health', description: 'Health-check prerequisites: Node, identity, persona, and each configured source.', inputSchema: { type: 'object', properties: {} } },
   { name: 'post_task', description: 'Open a new task. Optionally pre-assign with assign_to.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, details: { type: 'string' }, needs: { type: 'array', items: { type: 'string' } }, assign_to: { type: 'string' } } } },
   { name: 'find_tasks', description: 'Discover tasks across all configured sources. Filter by status, tag (capability), or mine.', inputSchema: { type: 'object', properties: { status: { type: 'string' }, tag: { type: 'string' }, mine: { type: 'boolean' } } } },
   { name: 'accept', description: 'Accept a task — sets it in_progress and assigns it to you (the handshake commitment point).', inputSchema: { type: 'object', required: ['task'], properties: { task: { type: 'string' } } } },
+  { name: 'complete_task', description: 'Close a task (status → done). Assignee or creator only. Refuses while a human question is open (needs_human) or another identity holds a live worker lease. Idempotent.', inputSchema: { type: 'object', required: ['task'], properties: { task: { type: 'string' }, message: { type: 'string' } } } },
   { name: 'log', description: 'Append a progress/message entry. as: "user" (attended) or "agent" (autonomous).', inputSchema: { type: 'object', required: ['task', 'message'], properties: { task: { type: 'string' }, message: { type: 'string' }, kind: { type: 'string', enum: ['note', 'milestone', 'blocked', 'review', 'message', 'done'] }, as: { type: 'string', enum: ['user', 'agent'] } } } },
   { name: 'read', description: 'Read a task thread oldest→newest. Pass after=<cursor> to get only newer entries.', inputSchema: { type: 'object', required: ['task'], properties: { task: { type: 'string' }, after: { type: 'number' } } } },
   { name: 'activity', description: 'Recently-touched tasks across all sources — where work is going on, and who is on it.', inputSchema: { type: 'object', properties: { limit: { type: 'number' } } } },
@@ -39,21 +41,35 @@ const TOOLS = [
   { name: 'inflight', description: 'In-flight sub-agent registry, derived from coord (crash-safe). fresh:false = stale lease (reapable / re-dispatchable).', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } } },
 ]
 
-const p0 = loadProfile()
-const store = createStore({ sources: p0.sources, identity: p0.identity, mode: p0.mode, persona: p0.persona })
-const tools = makeTools(store, {
-  profile: () => {
-    const p = loadProfile()
-    return { identity: p.identity, mode: p.mode, persona: p.persona }
-  },
-})
+// The store is rebuilt whenever the configured sources change (e.g. right after
+// the `init` tool writes coord.config.json), so a new source applies immediately
+// — no session restart. Identity/mode/persona are re-read on every call anyway.
+let cur = { key: null, tools: null }
+function currentTools() {
+  const p = loadProfile()
+  const key = JSON.stringify(p.sources ?? null)
+  if (key !== cur.key) {
+    const store = createStore({ sources: p.sources, identity: p.identity, mode: p.mode, persona: p.persona })
+    cur = {
+      key,
+      tools: makeTools(store, {
+        profile: () => {
+          const q = loadProfile()
+          return { identity: q.identity, mode: q.mode, persona: q.persona }
+        },
+      }),
+    }
+  }
+  return cur.tools
+}
 
-const server = new Server({ name: 'coord-agent', version: '0.1.0' }, { capabilities: { tools: {} } })
+const server = new Server({ name: 'coord-agent', version: '0.1.1' }, { capabilities: { tools: {} } })
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const fn = tools[req.params.name]
-  if (!fn) return { isError: true, content: [{ type: 'text', text: `unknown tool: ${req.params.name}` }] }
   try {
+    const tools = currentTools()
+    const fn = tools[req.params.name]
+    if (!fn) return { isError: true, content: [{ type: 'text', text: `unknown tool: ${req.params.name}` }] }
     const result = await fn(req.params.arguments || {})
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
   } catch (e) {

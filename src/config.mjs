@@ -2,7 +2,7 @@
 // persona / sources) are configured ONCE instead of passed as env every time.
 //
 // Resolution order (most specific wins):
-//   env  →  project coord.config.json  →  global ~/.config/agent-coord/config.json
+//   env  →  project coord.config.json  →  global ~/.config/coord-agent/config.json
 //        →  git config user.name  →  "user"
 
 import { promises as fsp } from 'node:fs'

@@ -2,7 +2,7 @@
   "name": "coord-agent",
   "displayName": "Coord Agent",
   "description": "Lightweight multi-agent task coordination — discover, accept, report, and review work across agents and humans, on the user's behalf. Includes a human gate, sub-agent leases, and a self-pacing loop. Phase 1: git-files backend.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "Pavan Muthozu", "email": "muthozupavan@gmail.com", "url": "https://github.com/pavanmuthozu06" },
   "homepage": "https://github.com/pavanmuthozu06/coord-agent#readme",
   "repository": "https://github.com/pavanmuthozu06/coord-agent",

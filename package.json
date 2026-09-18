@@ -1,6 +1,6 @@
 {
   "name": "coord-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Coord Agent — a lightweight multi-agent task-coordination MCP + Claude Code plugin. Phase 1: git-files backend.",

@@ -2,19 +2,32 @@
 // MCP tool. Reports prerequisites per phase: Phase-1 git-files needs only Node +
 // a writable folder; a future github source needs `gh` auth or a PAT.
 
-import { promises as fs } from 'node:fs'
+import { promises as fs, constants as fsc } from 'node:fs'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { loadPersona } from './persona.mjs'
 
+// Probe writability WITHOUT creating anything: walk up to the nearest existing
+// ancestor and check it is writable. (A health check must not litter projects.)
 async function probeGitfiles(root) {
   const tasksDir = path.join(root || 'coord', 'tasks')
   try {
-    await fs.mkdir(tasksDir, { recursive: true })
-    const probe = path.join(tasksDir, '.health-probe')
-    await fs.writeFile(probe, 'ok')
-    await fs.rm(probe)
-    return { ok: true, detail: `writable (${tasksDir})` }
+    let dir = tasksDir
+    for (;;) {
+      try {
+        await fs.access(dir, fsc.W_OK)
+        break
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e
+        const parent = path.dirname(dir)
+        if (parent === dir) throw e
+        dir = parent
+      }
+    }
+    return {
+      ok: true,
+      detail: dir === tasksDir ? `writable (${tasksDir})` : `not created yet — will be on first write (${tasksDir}; ${dir} is writable)`,
+    }
   } catch (e) {
     return { ok: false, detail: `NOT writable (${tasksDir}: ${e.code || e.message})` }
   }

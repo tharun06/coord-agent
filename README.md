@@ -13,15 +13,16 @@ nothing and verifies nothing.
 /plugin install coord-agent@coord-agent
 ```
 
-Then run the **coord-setup** skill (or `coord.set_profile(user: "you")`) to get
-started. The server is shipped pre-bundled — **no `npm install` at install time**.
+Start a new session, then run the **coord-setup** skill (or
+`coord.set_profile(user: "you")`) to get started. The server is shipped pre-bundled
+— **no `npm install` at install time**.
 
 > Prerequisites & what it runs — see [Prerequisites](#prerequisites) below.
 
 Design background:
-[DESIGN](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-DESIGN.md) ·
-[MVP plan](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-MVP.md) ·
-[user workflows](https://github.com/pavanmuthozu06/minimal-ai/blob/main/docs/AGENT-FABRIC-USER-WORKFLOWS.md).
+[DESIGN](docs/AGENT-FABRIC-DESIGN.md) ·
+[MVP plan](docs/AGENT-FABRIC-MVP.md) ·
+[user workflows](docs/AGENT-FABRIC-USER-WORKFLOWS.md).
 
 ## Status — Phase 1
 
@@ -39,11 +40,13 @@ the push / hard-stop Stop-gate. (Jira is out of scope — see the plan.)
 |---|---|
 | `whoami()` | awareness — your identity, mode, persona, sources |
 | `set_profile(user?, mode?, persona?)` | persist identity once (no env vars) |
-| `configure(sources)` | where tasks live (read from `coord.config.json` at startup) |
+| `configure(sources)` | where tasks live (from `coord.config.json`; re-read when the file changes) |
+| `init(branch?, path?, orchestrator?, interval?)` | set up the shared `coord` branch/worktree for the current repo (see [Common ground](#common-ground-agents-on-prs--worktrees)) |
 | `health()` | verify prerequisites — Node, identity, persona, each source |
 | `post_task(title, details?, needs?, assign_to?)` | open a task |
 | `find_tasks(status?, tag?, mine?)` | discover work (federated across sources) |
 | `accept(task)` | take a task — assigns it to you, moves it to `in_progress` |
+| `complete_task(task, message?)` | close a task (`done`); refuses while a human question is open |
 | `log(task, message, kind?, as?)` | append progress/notes (`as`: user / agent) |
 | `read(task, after?)` | read the thread by cursor — never just the newest entry |
 | `activity(limit?)` | where the work is going on, and who is on it |
@@ -74,7 +77,8 @@ This plugin acts **as you**, with your privileges. It:
 
 - **runs `git`** (`pull`/`commit`/`push`) to sync the shared coordination store —
   commits land only on a dedicated `coord` branch, never your code branches;
-- **spawns sub-agents** (the orchestrator dispatches workers for tasks);
+- **asks Claude to spawn sub-agents** (an orchestrator agent dispatches workers with
+  Claude Code's own sub-agent tool — the plugin itself starts no processes besides `git`);
 - **writes files** under the coord worktree and `~/.config/coord-agent/`;
 - optionally **runs `gh`** only if you configure a GitHub source (not in Phase 1).
 
@@ -109,17 +113,26 @@ two agents on two branches would never see each other. The fix: a **fixed
 common-ground location every agent points at by absolute path**, decoupled from
 the code branch.
 
-`npm run init` sets that up as an **orphan `coord` branch checked out as a
-separate worktree** (sibling of your repo):
+**`coord.init`** sets that up as an **orphan `coord` branch checked out as a
+separate worktree** (sibling of your repo). As a plugin user, just ask Claude to
+"set up coord" (the **coord-setup** skill calls the tool), from the root of the git
+repo you want to coordinate in. It:
 
-```bash
-npm run init        # → orphan branch "coord", worktree at ../<repo>-coord
-```
+- creates the branch (no shared history with `main`) — or **joins** it if
+  `origin/coord` already exists (that's how a second machine connects);
+- seeds `tasks/`, writes/merges `coord.config.json` with an **absolute** `root`
+  pointing at that worktree plus a `sync` block (existing keys/sources are kept, so
+  it's safe to re-run);
+- **pushes the `coord` branch to `origin`** if a remote exists.
 
-It creates the branch (no shared history with `main`), seeds `tasks/`, and writes
-`coord.config.json` with an **absolute** `root` pointing at that worktree plus a
-`sync` block. Your code worktrees stay on their PR branches; coordination commits
-go only to the `coord` branch — `main` is never touched.
+The new source applies immediately — no session restart. Your code worktrees stay on
+their PR branches; coordination commits go only to the `coord` branch — `main` is
+never touched. Without `init`, tasks are kept in `./coord/` in the current
+directory: local only and not synced.
+
+From a dev clone of this repo you can do the same from a shell, run inside the repo
+you want to coordinate in: `node /path/to/coord-agent/src/init.mjs`
+(`--orchestrator [--interval 600]` also enables the autonomous loop).
 
 With `sync.enabled`, the adapter keeps the common ground live across machines:
 **`git pull` before reads, `git commit`+`push` after writes**, using your own git
@@ -132,36 +145,33 @@ remote auth. Per-task files mean two agents on different tasks never conflict; a
 
 ## Two machines (cross-machine test)
 
-Both machines clone the **same** repo (same `origin`); the shared `coord` branch
-on that remote is the common ground. Each agent keeps its own identity.
+Both machines clone the **same project repo** (same `origin`), install the plugin,
+and run setup from that repo's root. The shared `coord` branch on `origin` is the
+common ground. Each agent keeps its own identity.
 
 **The `coord` branch is created once** — on the first machine to run `init` (it
 makes the orphan branch and pushes it). Every other machine's `init` detects
 `origin/coord` and **joins** it (a local worktree tracking `origin/coord`) — it
-never creates a second branch. So run machine 1's `init` first, then machine 2's.
+never creates a second branch. So set up machine 1 first, then machine 2.
 
-```bash
-# ── Machine 1 (e.g. your Mac) ──────────────────────────────
-git clone git@github.com:pavanmuthozu06/coord-agent.git && cd coord-agent
-COORD_USER="you-mac" node src/init.mjs            # CREATES + pushes the coord branch
-
-# ── Machine 2 (e.g. Ubuntu) ────────────────────────────────
-git clone git@github.com:pavanmuthozu06/coord-agent.git && cd coord-agent
-COORD_USER="you-ubuntu" node src/init.mjs         # JOINS the existing coord branch
-```
-
-Then drive each machine — through Claude (register the MCP) or the CLI:
+1. **Machine 1** (your project repo, root): `set_profile(user: "you-mac")`, then
+   `coord.init` (or "run coord-setup").
+2. **Machine 2** (a clone of the same project repo, root): `set_profile(user:
+   "you-ubuntu")`, then `coord.init` — it joins.
+3. Post on one machine, discover + accept on the other, and read the thread back —
+   through Claude, or headlessly with the CLI from a clone of this repo:
 
 ```bash
 # Machine 1 (manager hat)
-COORD_USER=you-mac COORD_CONFIG=<repo>/coord.config.json \
-  node examples/cli.mjs post title="Add dark mode" needs=ui
+COORD_USER=you-mac COORD_CONFIG=<project-repo>/coord.config.json \
+  node /path/to/coord-agent/examples/cli.mjs post title="Add dark mode" needs=ui
 # Machine 2 (engineer hat) — pulls the shared branch, sees it, picks it up
-COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs find status=open
-COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs accept task=<id>
-COORD_USER=you-ubuntu COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs log task=<id> message="built it" kind=milestone
-# Machine 1 — pulls, sees machine 2's work
-COORD_USER=you-mac COORD_CONFIG=<repo>/coord.config.json node examples/cli.mjs read task=<id>
+COORD_USER=you-ubuntu COORD_CONFIG=<project-repo>/coord.config.json node /path/to/coord-agent/examples/cli.mjs find status=open
+COORD_USER=you-ubuntu COORD_CONFIG=<project-repo>/coord.config.json node /path/to/coord-agent/examples/cli.mjs accept task=<id>
+COORD_USER=you-ubuntu COORD_CONFIG=<project-repo>/coord.config.json node /path/to/coord-agent/examples/cli.mjs log task=<id> message="built it" kind=milestone
+# Machine 1 — pulls, sees machine 2's work; then closes it
+COORD_USER=you-mac COORD_CONFIG=<project-repo>/coord.config.json node /path/to/coord-agent/examples/cli.mjs read task=<id>
+COORD_USER=you-mac COORD_CONFIG=<project-repo>/coord.config.json node /path/to/coord-agent/examples/cli.mjs complete task=<id>
 ```
 
 Auto-sync (pull-before-read, commit+push-after-write) moves it between machines
@@ -238,14 +248,18 @@ For agents that run continuously (an "orchestrator"), not just interactively:
   due yet) → sync → pick up matching open work → dispatch a sub-agent per task → keep
   leases fresh → escalate to a human instead of guessing → `loop_ack` cursors →
   `loop_release` (idle ticks back off the cadence). Set it up with
-  `node src/init.mjs --orchestrator` (writes a `loop` config + the `orchestrator`
-  persona) and schedule it — a headless cron (`claude -p "/coord-tick"`) or, in a
-  session, `/loop 10m /coord-tick`. The setup output prints the exact line.
+  `coord.init` and `orchestrator: true` (or `node src/init.mjs --orchestrator` from a
+  clone) — that writes a `loop` config + selects the `orchestrator` persona — and
+  then **schedule it yourself**: a headless cron
+  (`claude -p "/coord-agent:coord-tick"`) or, in a session,
+  `/loop 10m /coord-agent:coord-tick`. `init` returns the exact lines. If a headless
+  run is denied permission for the coord tools, add
+  `--allowedTools mcp__plugin_coord-agent_coord`.
   Per-identity loop state (lease, cursors, idle streak) lives in `runtime/<id>.json`,
   synced with the store. `loop_status()` inspects it; `loop.enabled=false` is the
   kill switch.
 - **Sub-agents do the work.** When the orchestrator claims a task it
-  `lease_acquire`s it (ttl + fencing token) and spawns a sub-agent to execute — one
+  `lease_acquire`s it (ttl + fencing token) and asks Claude to spawn a sub-agent to execute — one
   worker per task; a second tick/machine gets `{busy}` and never double-spawns. The
   worker logs milestones and calls `lease_release(outcome)`; a dead worker's lease
   goes stale and the task becomes re-dispatchable (never a deadlock).
@@ -299,6 +313,7 @@ coord-agent/
 ├── hooks/
 │   ├── hooks.json               # SessionStart → session-start.mjs
 │   └── session-start.mjs        # injects coord context + mode + persona standing prompt
+├── docs/AGENT-FABRIC-*.md       # design (north star), MVP plan, user workflows
 ├── examples/{demo,cli}.mjs      # npm run demo / npm run cli — drive a machine, no Claude
 ├── src/
 │   ├── server.mjs               # MCP server source (bundled → dist/ via npm run build)
@@ -307,8 +322,9 @@ coord-agent/
 │   ├── tools.mjs                # the coord tools (pure logic, unit-tested)
 │   ├── health.mjs, doctor.mjs   # prerequisite health check (npm run doctor)
 │   ├── gitsync.mjs              # pull-before-read / commit+push-after-write
-│   ├── init.mjs                 # npm run init — orphan-branch common ground
+│   ├── initlib.mjs              # orphan-branch common ground (used by the `init` tool + CLI)
+│   ├── init.mjs                 # CLI wrapper: node src/init.mjs
 │   ├── persona.mjs              # loads personas/<id>.md
 │   └── adapters/gitfiles.mjs    # Phase-1 backend
-└── test/*.test.mjs              # core, init/sync, persona, profile tests
+└── test/*.test.mjs              # core, init/sync, persona, profile, gate/loop, e2e server tests
 ```
